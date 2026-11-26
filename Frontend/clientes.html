@@ -8,7 +8,7 @@
   <title>Clientes - Woof & Wash Admin</title>
   <link rel="stylesheet" href="tailwind.css">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="clientes.css?v=20261002-loyalty-reward-v1">
+  <link rel="stylesheet" href="clientes.css?v=20261126-classification-v1">
 </head>
 <body class="admin-page customers-page" data-admin-page="clientes">
   <main class="admin-shell customers-shell">
@@ -60,6 +60,16 @@
             <option value="duplicados">Posibles duplicados</option>
             <option value="activos">Activos</option>
             <option value="inactivos">Inactivos</option>
+          </select>
+        </label>
+        <label class="customers-filter">
+          Semáforo
+          <select id="customersClassificationFilter">
+            <option value="todos">Todos</option>
+            <option value="gray">⚪ Sin clasificar</option>
+            <option value="green">🟢 Verde</option>
+            <option value="orange">🟠 Naranja</option>
+            <option value="red">🔴 Rojo</option>
           </select>
         </label>
         <button id="btnReloadCustomers" type="button" class="admin-button admin-button-dark">Actualizar</button>
@@ -136,6 +146,6 @@
   <script src="shared/customer-loyalty-progress.js?v=20260930-v1"></script>
   <script src="shared/customer-reward-whatsapp.js?v=20261001-v1"></script>
   <script src="shared/customer-loyalty-reward-use.js?v=20261002-v1"></script>
-  <script src="clientes.js?v=20261002-loyalty-reward-v1"></script>
+  <script src="clientes.js?v=20261126-classification-v2"></script>
 </body>
 </html>

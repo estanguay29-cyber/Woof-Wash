@@ -400,6 +400,35 @@
   color: #0b2a6b;
 }
 
+.customer-classification {
+  display: inline-flex;
+  align-items: center;
+  font-size: .82em;
+  white-space: nowrap;
+}
+
+.customer-classification-panel {
+  border-left: 4px solid #94a3b8;
+}
+
+.customer-classification-panel .customer-action-form label {
+  display: grid;
+  gap: .4rem;
+}
+
+.customer-classification-history {
+  display: grid;
+  gap: .55rem;
+  margin-top: .75rem;
+}
+
+.customer-classification-history p {
+  margin: 0;
+  padding: .7rem;
+  border-radius: .65rem;
+  background: #f8fafc;
+}
+
 .customer-row-name,
 .customer-table-value,
 .customer-table-number,

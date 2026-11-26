@@ -134,6 +134,7 @@ let lookupClienteTimer = null;
 let lookupClienteRequestId = 0;
 let lookupClienteTelefono = "";
 let rewardClienteActual = null;
+let clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
 let mascotasPersistentesCliente = [];
 let duracionBloqueadaManualCrear = false;
 let duracionBloqueadaManualEditar = false;
@@ -950,6 +951,15 @@ function mostrarAvisoLookupCliente(mensaje = "", tipo = "info") {
   customerLookupNotice.className = mensaje ? `agenda-customer-lookup-notice is-${tipo}` : "agenda-customer-lookup-notice hidden";
 }
 
+function mostrarClasificacionCliente(cliente = null) {
+  const key = ["green", "orange", "red"].includes(cliente?.clasificacion) ? cliente.clasificacion : "gray";
+  clasificacionClienteActual = { clasificacion: key, observaciones: String(cliente?.observacionesClasificacion || "").trim() };
+  const labels = { gray: "⚪ Sin clasificar", green: "🟢 Cliente de confianza", orange: "🟠 Precaución", red: "🔴 Cliente restringido" };
+  if (key === "orange") mostrarAvisoLookupCliente(`${labels[key]}. Revisa las observaciones internas antes de agendar.`, "warning");
+  else if (key === "red") mostrarAvisoLookupCliente(`${labels[key]}: ${clasificacionClienteActual.observaciones || "Sin motivo registrado"}`, "danger");
+  else mostrarAvisoLookupCliente(labels[key], key === "green" ? "success" : "info");
+}
+
 function obtenerProgresoRecompensas(reward) {
   const fuente = reward?.progresoRecompensas || {};
   return Object.keys(AGENDA_REWARD_TYPES).map((tipo) => {
@@ -1071,6 +1081,7 @@ async function buscarYAutollenarClientePorTelefono() {
     lookupClienteTelefono = "";
     rewardClienteActual = null;
     mascotasPersistentesCliente = [];
+    clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
     mostrarAvisoLookupCliente("");
     mostrarAvisoProgresoRecompensa(null);
     actualizarPanelAplicarRecompensa();
@@ -1108,13 +1119,15 @@ async function buscarYAutollenarClientePorTelefono() {
     renderizarBloquesServicios("", obtenerServiciosDesdeBloques(""));
 
     if (!data?.found || !data.cliente) {
+      clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
       mostrarAvisoLookupCliente("");
       return;
     }
 
     cargarTelefonoEnFormulario(data.cliente.clienteTelefono || telefono.normalizado);
     const aplicado = aplicarAutollenadoCliente(data.cliente, snapshot);
-    if (aplicado) {
+    mostrarClasificacionCliente(data.cliente);
+    if (aplicado && clasificacionClienteActual.clasificacion === "gray") {
       mostrarAvisoLookupCliente("Datos del cliente encontrados y cargados. Puedes modificarlos si lo necesitas.", "success");
     }
   } catch {
@@ -3448,6 +3461,11 @@ async function crearCitaDesdeFormulario(event) {
 
   try {
     const payload = construirPayloadFormulario(form);
+    if (clasificacionClienteActual.clasificacion === "red") {
+      const motivo = clasificacionClienteActual.observaciones || "Sin motivo registrado";
+      if (!window.confirm(`Cliente restringido (rojo).\n\nMotivo: ${motivo}\n\n¿Confirmas explícitamente que autorizas crear esta cita?`)) return;
+      payload.confirmacionClienteRestringido = true;
+    }
     await agendaFetch("/admin/appointments", {
       method: "POST",
       body: JSON.stringify(payload)
@@ -3463,6 +3481,7 @@ async function crearCitaDesdeFormulario(event) {
     citaPendienteCancelacionId = null;
     lookupClienteTelefono = "";
     rewardClienteActual = null;
+    clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
     mostrarAvisoLookupCliente("");
     mostrarAvisoProgresoRecompensa(null);
     actualizarPanelAplicarRecompensa();

@@ -275,9 +275,28 @@ function clienteCoincide(cliente, q) {
   ].map(normalizar).join(" ").includes(q);
 }
 
+const CUSTOMER_CLASSIFICATIONS = Object.freeze({
+  gray: { label: "Sin clasificar", icon: "⚪" },
+  green: { label: "Cliente de confianza", icon: "🟢" },
+  orange: { label: "Cliente con precaución", icon: "🟠" },
+  red: { label: "Cliente restringido", icon: "🔴" }
+});
+
+function customerClassification(value) {
+  return CUSTOMER_CLASSIFICATIONS[value] ? value : "gray";
+}
+
+function renderClassificationIndicator(cliente, withLabel = false) {
+  const key = customerClassification(cliente?.clasificacion);
+  const item = CUSTOMER_CLASSIFICATIONS[key];
+  return `<span class="customer-classification is-${key}" title="${esc(item.label)}" aria-label="${esc(item.label)}">${item.icon}${withLabel ? ` ${esc(item.label)}` : ""}</span>`;
+}
+
 function obtenerClientesFiltrados() {
   const q = normalizar(byId("customersSearch")?.value);
-  return customers.filter((cliente) => clienteCoincide(cliente, q));
+  const classification = byId("customersClassificationFilter")?.value || "todos";
+  return customers.filter((cliente) => clienteCoincide(cliente, q)
+    && (classification === "todos" || customerClassification(cliente.clasificacion) === classification));
 }
 
 function renderMetric(label, value, hint = "") {
@@ -330,7 +349,7 @@ function renderCustomersList() {
     ${items.map((cliente) => `
       <button type="button" class="customer-row ${cliente.id === selectedCustomerId ? "is-active" : ""} ${textoPremiosDisponibles(cliente.premiosDisponibles) ? "has-reward" : ""}" data-customer-id="${esc(cliente.id)}">
         <span class="customer-row-name">
-          <strong>${esc(valor(cliente.nombre, "Cliente sin nombre"))}</strong>
+          <strong>${renderClassificationIndicator(cliente)} ${esc(valor(cliente.nombre, "Cliente sin nombre"))}</strong>
           ${renderPremiosBadge(cliente.premiosDisponibles)}
           <small>${esc(valor(cliente.creadoDesde, "perfil"))}</small>
           <small class="customer-elapsed-label">${esc(cliente.seguimientoMascota?.elapsedTimeLabel || "Aún no tiene servicios de mascota completados.")}</small>
@@ -818,7 +837,7 @@ function renderCustomerDetail(cliente, cuentas = []) {
     <div class="customer-detail-header">
       <div>
         <p class="admin-kicker">Detalle operativo</p>
-        <h2>${esc(valor(cliente.nombre, "Cliente sin nombre"))}</h2>
+        <h2>${renderClassificationIndicator(cliente)} ${esc(valor(cliente.nombre, "Cliente sin nombre"))}</h2>
         ${renderPremiosBadge(cliente.premiosDisponibles)}
         <p class="customer-meta">${esc(valor(cliente.telefono, "Sin telefono"))} | ${esc(valor(cliente.email, "Sin email"))}</p>
         ${renderAlertasCliente(cliente)}
@@ -835,6 +854,23 @@ function renderCustomerDetail(cliente, cuentas = []) {
       ${renderField("Ultima cita", formatearFecha(cliente.ultimaCita))}
       ${renderField("Ultima visita", formatearFecha(cliente.ultimaVisita || cliente.fechaUltimoServicio))}
       ${renderField("Portal visible", `${numero(cliente.citasPortalTotales)} citas`)}
+    </section>
+
+    <section class="customer-section customer-classification-panel">
+      <h3>Clasificación interna</h3>
+      <form class="customer-action-form" data-form="classification">
+        <label>Semáforo
+          <select name="clasificacion">
+            ${Object.entries(CUSTOMER_CLASSIFICATIONS).map(([key, item]) => `<option value="${key}" ${customerClassification(cliente.clasificacion) === key ? "selected" : ""}>${item.icon} ${esc(item.label)}</option>`).join("")}
+          </select>
+        </label>
+        <label>Observaciones internas
+          <textarea name="observaciones" maxlength="2000" rows="3" placeholder="Motivo de la clasificación">${esc(cliente.observacionesClasificacion || "")}</textarea>
+        </label>
+        <small>Obligatorias para naranja y rojo. Esta información sólo es visible para administradores.</small>
+        <button class="customer-action-button" type="submit">Guardar clasificación</button>
+      </form>
+      ${(cliente.historialClasificacion || []).length ? `<details><summary>Historial (${cliente.historialClasificacion.length})</summary><div class="customer-classification-history">${[...cliente.historialClasificacion].reverse().map((cambio) => `<p>${renderClassificationIndicator({ clasificacion: cambio.clasificacionAnterior })} → ${renderClassificationIndicator({ clasificacion: cambio.clasificacionNueva })} <strong>${esc(formatearFechaHora(cambio.fecha))}</strong><br>${esc(cambio.motivo || "Sin observaciones")}</p>`).join("")}</div></details>` : ""}
     </section>
 
     ${renderSeguimientoMascota(cliente)}
@@ -951,9 +987,10 @@ async function loadCustomers() {
   if (customersLoadPromise) return customersLoadPromise;
   customersLoadPromise = (async () => {
   const filtro = byId("customersFilter")?.value || "todos";
+  const clasificacion = byId("customersClassificationFilter")?.value || "todos";
   const list = byId("customersList");
   if (list) list.innerHTML = "<p class='customer-empty' role='status'>Cargando clientes...</p>";
-  const data = await customersFetch(`/admin/customers?filtro=${encodeURIComponent(filtro)}`);
+  const data = await customersFetch(`/admin/customers?filtro=${encodeURIComponent(filtro)}&clasificacion=${encodeURIComponent(clasificacion)}`);
   const receivedCustomers = Array.isArray(data) ? data : (data.customers || data.clientes);
   if (!Array.isArray(receivedCustomers)) throw { status: 200, message: "El servidor devolvió una estructura de clientes inesperada." };
   customers = receivedCustomers;
@@ -1174,6 +1211,22 @@ async function handleDetailSubmit(event) {
       });
       mostrarCustomersFeedback(result.message || "Notas actualizadas");
       await loadCustomers();
+    } else if (formType === "classification") {
+      const requiresReason = ["orange", "red"].includes(data.clasificacion);
+      if (requiresReason && !String(data.observaciones || "").trim()) {
+        form.elements.observaciones.setCustomValidity("Las observaciones son obligatorias para naranja y rojo.");
+        form.elements.observaciones.reportValidity();
+        return;
+      }
+      form.elements.observaciones.setCustomValidity("");
+      const result = await customersFetch(`/admin/customers/${selectedCustomerId}/classification`, {
+        method: "PATCH", body: JSON.stringify(data)
+      });
+      const index = customers.findIndex((item) => item.id === result.cliente?.id);
+      if (index >= 0) customers[index] = result.cliente;
+      renderCustomersList();
+      renderCustomerDetail(result.cliente, selectedCustomerAccounts);
+      mostrarCustomersFeedback(result.message || "Clasificación actualizada");
     }
   } catch (error) {
     mostrarCustomersFeedback(error.message || "No se pudo guardar", "error");
@@ -1235,6 +1288,9 @@ document.addEventListener("DOMContentLoaded", () => {
   byId("btnVolverSitio")?.addEventListener("click", () => { window.location.href = "index.html"; });
   byId("btnAdminLogout")?.addEventListener("click", cerrarSesionCustomers);
   byId("customersSearch")?.addEventListener("input", renderCustomersList);
+  byId("customersClassificationFilter")?.addEventListener("change", () => {
+    loadCustomers().catch((error) => mostrarCustomersFeedback(error.message || "No se pudo filtrar", "error"));
+  });
   byId("customersFilter")?.addEventListener("change", () => {
     loadCustomers().catch((error) => mostrarCustomersFeedback(error.message || "No se pudo filtrar", "error"));
   });
@@ -1254,6 +1310,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   byId("customerDetail")?.addEventListener("click", handleDetailClick);
   byId("customerDetail")?.addEventListener("submit", handleDetailSubmit);
+  byId("customerDetail")?.addEventListener("input", (event) => {
+    if (event.target?.name === "observaciones") event.target.setCustomValidity("");
+  });
   byId("customerDetail")?.addEventListener("error", handleCustomerDetailImageError, true);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !byId("loyaltyProgressDialog")?.open && !byId("loyaltyRewardUseDialog")?.open && !byId("customerModal")?.classList.contains("hidden")) closeCustomerModal();

@@ -100,6 +100,14 @@ const PremioManualSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const HistorialClasificacionSchema = new mongoose.Schema({
+  clasificacionAnterior: { type: String, enum: ["gray", "green", "orange", "red"], required: true },
+  clasificacionNueva: { type: String, enum: ["gray", "green", "orange", "red"], required: true },
+  motivo: { type: String, trim: true, maxlength: 2000, default: "" },
+  fecha: { type: Date, default: Date.now, required: true },
+  adminUserId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true }
+}, { _id: true });
+
 const CustomerProfileSchema = new mongoose.Schema(
   {
     nombre: {
@@ -144,6 +152,21 @@ const CustomerProfileSchema = new mongoose.Schema(
       trim: true,
       maxlength: 2000,
       default: ""
+    },
+    clasificacion: {
+      type: String,
+      enum: ["gray", "green", "orange", "red"],
+      default: "gray"
+    },
+    observacionesClasificacion: {
+      type: String,
+      trim: true,
+      maxlength: 2000,
+      default: ""
+    },
+    historialClasificacion: {
+      type: [HistorialClasificacionSchema],
+      default: []
     },
     petServiceReminderWeeks: {
       type: Number,

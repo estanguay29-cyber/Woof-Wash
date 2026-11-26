@@ -8344,6 +8344,19 @@ body {
   line-height: 1.35;
 }
 
+.agenda-customer-lookup-notice.is-warning {
+  border-color: rgba(234, 88, 12, .35);
+  background: rgba(255, 237, 213, .75);
+  color: #9a3412;
+}
+
+.agenda-customer-lookup-notice.is-danger {
+  border: 2px solid #dc2626;
+  background: #fef2f2;
+  color: #991b1b;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, .08);
+}
+
 .agenda-reward-progress-notice.is-eligible {
   border-color: rgba(140, 198, 63, 0.42);
   background: rgba(140, 198, 63, 0.16);

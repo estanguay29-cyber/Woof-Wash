@@ -1068,6 +1068,7 @@ const SERVICE_ZONE_RULES = Object.freeze({
 });
 
 const APPOINTMENT_CREATE_FIELDS = Object.freeze([
+  "confirmacionClienteRestringido",
   "clienteNombre",
   "clienteTelefono",
   "clienteEmail",
@@ -2570,6 +2571,10 @@ function obtenerZonaAutomaticaAgenda(fecha) {
 function construirDatosCitaSeguro(body, { parcial = false } = {}) {
   const datos = {};
   const errores = [];
+
+  if (Object.prototype.hasOwnProperty.call(body || {}, "confirmacionClienteRestringido")) {
+    datos.confirmacionClienteRestringido = body.confirmacionClienteRestringido === true;
+  }
 
   const camposTexto = [
     ["clienteNombre", 120],
@@ -6054,7 +6059,9 @@ app.get("/admin/customers/lookup", auth, requireAdmin, async (req, res) => {
       Appointment.findOne(filtroTelefono)
         .sort({ fecha: -1, hora: -1, createdAt: -1 })
         .select("clienteNombre clienteTelefono clienteEmail direccion zona notas customerId clientUserId"),
-      CustomerProfile.find({ telefonoNormalizado: telefono }).select("_id nombre telefono email userId").limit(2)
+      CustomerProfile.find({ telefonoNormalizado: telefono })
+        .select("_id nombre telefono email userId clasificacion observacionesClasificacion")
+        .limit(2)
     ]);
     const profile = cita?.customerId
       ? profiles.find((item) => String(item._id) === String(cita.customerId)) || null
@@ -6077,7 +6084,9 @@ app.get("/admin/customers/lookup", auth, requireAdmin, async (req, res) => {
         clienteEmail: cita?.clienteEmail || profile?.email || "",
         direccion: cita?.direccion || "",
         zona: cita?.zona || "",
-        notas: cita?.notas || ""
+        notas: cita?.notas || "",
+        clasificacion: profile?.clasificacion || "gray",
+        observacionesClasificacion: profile?.observacionesClasificacion || ""
       },
       mascotas: mascotas.map(construirClientItemAdminRespuesta)
     });
@@ -6486,6 +6495,16 @@ async function construirResumenCustomerProfile(customer, { incluirClientItems = 
     seguimientoMascota,
     fidelidadMascota: customerReminderService.buildPetLoyaltyReminder(fidelidadDetalle.mascota),
     notasAdmin: customer.notasAdmin || "",
+    clasificacion: customer.clasificacion || "gray",
+    observacionesClasificacion: customer.observacionesClasificacion || "",
+    historialClasificacion: (customer.historialClasificacion || []).map((cambio) => ({
+      id: String(cambio._id || ""),
+      clasificacionAnterior: cambio.clasificacionAnterior,
+      clasificacionNueva: cambio.clasificacionNueva,
+      motivo: cambio.motivo || "",
+      fecha: cambio.fecha,
+      adminUserId: String(cambio.adminUserId || "")
+    })),
     fechaPrimerServicio: customer.fechaPrimerServicio || citasCompletadasOrdenAsc[0]?.fecha || "",
     fechaUltimoServicio: customer.fechaUltimoServicio || ultimaCompletada?.fecha || "",
     citasTotales: citasConfirmadas.length,
@@ -6541,6 +6560,9 @@ function construirResumenCustomerProfileNeutral(customer = {}) {
     seguimientoMascota,
     fidelidadMascota: customerReminderService.buildPetLoyaltyReminder(),
     notasAdmin: customer?.notasAdmin || "",
+    clasificacion: customer?.clasificacion || "gray",
+    observacionesClasificacion: customer?.observacionesClasificacion || "",
+    historialClasificacion: [],
     citasTotales: 0,
     citasCompletadas: 0,
     premiosDisponibles: 0,
@@ -6672,7 +6694,17 @@ app.get("/admin/customers", auth, requireAdmin, async (req, res) => {
   try {
     const busqueda = normalizarTextoPlano(req.query?.q || "", 80).toLowerCase();
     const filtro = normalizarTextoPlano(req.query?.filtro || "todos", 40);
+    const clasificacion = normalizarTextoPlano(req.query?.clasificacion || "todos", 20).toLowerCase();
     const condiciones = {};
+
+    if (!["todos", "gray", "green", "orange", "red"].includes(clasificacion)) {
+      return res.status(400).json({ message: "Clasificación no válida" });
+    }
+    if (clasificacion === "gray") {
+      condiciones.$or = [{ clasificacion: "gray" }, { clasificacion: { $exists: false } }, { clasificacion: null }];
+    } else if (clasificacion !== "todos") {
+      condiciones.clasificacion = clasificacion;
+    }
 
     if (busqueda) {
       const digitos = normalizarTelefonoClientePerfil(busqueda);
@@ -7192,6 +7224,39 @@ app.patch("/admin/customers/:id/notes", auth, requireAdmin, adminWriteLimiter, a
   }
 });
 
+app.patch("/admin/customers/:id/classification", auth, requireAdmin, adminWriteLimiter, async (req, res) => {
+  try {
+    const customerId = obtenerObjectIdSeguro(req.params.id);
+    const clasificacion = normalizarTextoPlano(req.body?.clasificacion || "", 20).toLowerCase();
+    const observaciones = normalizarTextoPlano(req.body?.observaciones || "", 2000);
+    if (!customerId) return res.status(400).json({ message: "id de cliente no válido" });
+    if (!["gray", "green", "orange", "red"].includes(clasificacion)) {
+      return res.status(400).json({ message: "Clasificación no válida" });
+    }
+    if (["orange", "red"].includes(clasificacion) && !observaciones) {
+      return res.status(400).json({ message: "Las observaciones son obligatorias para naranja y rojo" });
+    }
+    const customer = await CustomerProfile.findById(customerId);
+    if (!customer) return res.status(404).json({ message: "Cliente no encontrado" });
+    const anterior = customer.clasificacion || "gray";
+    if (anterior !== clasificacion || (customer.observacionesClasificacion || "") !== observaciones) {
+      customer.clasificacion = clasificacion;
+      customer.observacionesClasificacion = observaciones;
+      customer.historialClasificacion.push({
+        clasificacionAnterior: anterior,
+        clasificacionNueva: clasificacion,
+        motivo: observaciones,
+        fecha: new Date(),
+        adminUserId: req.admin._id
+      });
+      await customer.save();
+    }
+    res.json({ message: "Clasificación actualizada", cliente: await construirResumenCustomerProfile(customer, { incluirClientItems: true }) });
+  } catch (error) {
+    res.status(500).json({ message: "No se pudo actualizar la clasificación" });
+  }
+});
+
 app.get("/admin/customer-profiles/:id/rewards", auth, requireAdmin, async (req, res) => {
   try {
     const customerId = obtenerObjectIdSeguro(req.params.id);
@@ -7239,7 +7304,14 @@ app.post("/admin/appointments", auth, requireAdmin, adminWriteLimiter, async (re
       return res.status(400).json({ message: "Solo puedes registrar calificacion en citas completadas" });
     }
 
-    await completarClienteInternoCita(datos);
+    const resolucionCliente = await completarClienteInternoCita(datos);
+    if ((resolucionCliente.customer?.clasificacion || "gray") === "red" && datos.confirmacionClienteRestringido !== true) {
+      return res.status(409).json({
+        code: "CUSTOMER_RESTRICTED_CONFIRMATION_REQUIRED",
+        message: "Este cliente está restringido. Confirma explícitamente para agendar."
+      });
+    }
+    delete datos.confirmacionClienteRestringido;
     const vinculosMascota = await validarClientItemsCita(datos.serviciosDetalle, datos.clientUserId, datos.customerId);
     if (!vinculosMascota.ok) {
       return res.status(vinculosMascota.status).json({ message: vinculosMascota.message });
