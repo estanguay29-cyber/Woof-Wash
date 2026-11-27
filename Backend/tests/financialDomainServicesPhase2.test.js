@@ -327,6 +327,8 @@ test("periodo hibrido usa settlement o historico, nunca ambos", () => {
   assert.equal(result.receipts.serviceTransferCents, 30000);
   assert.equal(result.cash.openingFundCents, 200000);
   assert.equal(result.cash.expenseCents, 10000);
+  assert.equal(result.cash.netCashCents, 60000);
+  assert.equal(result.cash.cashToDeliverCents, 60000);
   assert.equal(result.cash.expectedCashCents, 260000);
 });
 
@@ -375,6 +377,8 @@ test("fondo fijo se aplica una vez, gastos son efectivo y ventas no aumentan met
     servicePeriod: { from: "2026-10-12", to: "2026-10-18" },
     receiptPeriod: { from: "2026-10-12", to: "2026-10-18" }
   });
+  assert.equal(result.cash.netCashCents, 70000);
+  assert.equal(result.cash.cashToDeliverCents, 70000);
   assert.equal(result.cash.expectedCashCents, 270000);
   assert.equal(result.service.targetValueCents, 0);
   assert.equal(result.receipts.totalNewMoneyReceivedCents, 80000);

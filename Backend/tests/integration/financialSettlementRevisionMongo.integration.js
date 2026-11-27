@@ -516,6 +516,45 @@ test("caja, reportes, recompensas y comisiones conservan importe sin duplicar ve
   }), 1);
 });
 
+test("resumen semanal conserva ventas y mueve 500 exactos de efectivo a transferencia", async () => {
+  await settle("cash", 950000, { hora: "09:00" });
+  const { appointment: correctedAppointment } = await settle("cash", 50000, { hora: "10:00" });
+  await settle("transfer", 800000, { hora: "11:00" });
+  await models.Expense.create({
+    description: "Gasto operativo ficticio",
+    amountCents: 350000,
+    expenseDate: "2026-11-17",
+    createdBy: ADMIN,
+    updatedBy: ADMIN
+  });
+
+  const summaryService = createFinancialAdminSummaryService({ models, today: "2026-11-22" });
+  const before = await summaryService.get({ from: "2026-11-16", to: "2026-11-22" });
+  assert.deepEqual(
+    [
+      before.totals.cashRevenue, before.totals.transferRevenue, before.totals.expenses,
+      before.totals.serviceRevenue, before.totals.netCash, before.totals.expectedCash,
+      before.totals.cashToDeliver, before.totals.openingFund
+    ],
+    [10000, 8000, 3500, 18000, 6500, 8500, 6500, 2000]
+  );
+
+  now = CORRECTION_DAY;
+  await revise(correctedAppointment._id, "transfer", 1);
+
+  const after = await summaryService.get({ from: "2026-11-16", to: "2026-11-22" });
+  assert.deepEqual(
+    [
+      after.totals.cashRevenue, after.totals.transferRevenue, after.totals.expenses,
+      after.totals.serviceRevenue, after.totals.netCash, after.totals.expectedCash,
+      after.totals.cashToDeliver, after.totals.openingFund
+    ],
+    [9500, 8500, 3500, 18000, 6000, 8000, 6000, 2000]
+  );
+  assert.equal(after.metrics.activeSettlementServices, 3);
+  assert.equal(after.metrics.reconciliationConsistent, true);
+});
+
 test("periodos anteriores a la semana actual quedan bloqueados y sin movimientos", async () => {
   now = new Date("2026-11-10T18:00:00.000Z");
   const { appointment, result } = await settle("cash", 65000, { fecha: "2026-11-10" });

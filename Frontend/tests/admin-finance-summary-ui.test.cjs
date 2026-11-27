@@ -40,7 +40,7 @@ class FakeNode {
 function fixture(overrides = {}) {
   const base = {
     period: { from: "2026-08-17", to: "2026-08-23", timezone: "America/Mexico_City" },
-    totals: { openingFund: 2000, serviceRevenue: 10000, cashRevenue: 6000, transferRevenue: 4000, unclassifiedRevenue: 0, expenses: 3000, expectedCash: 5000, totalNewMoneyReceived: 10000, giftCardSalesCash: 0, giftCardSalesTransfer: 0, giftCardApplied: 0, refundCashDisbursed: 0, refundTransferDisbursed: 0 },
+    totals: { openingFund: 2000, serviceRevenue: 10000, cashRevenue: 6000, transferRevenue: 4000, unclassifiedRevenue: 0, expenses: 3000, netCash: 3000, cashToDeliver: 3000, expectedCash: 5000, totalNewMoneyReceived: 10000, giftCardSalesCash: 0, giftCardSalesTransfer: 0, giftCardApplied: 0, refundCashDisbursed: 0, refundTransferDisbursed: 0 },
     metrics: { appointmentsCompleted: 2, appointmentsWithAmount: 1, appointmentsWithoutAmount: 1, activeExpenses: 1 },
     days: [
       {
@@ -56,6 +56,8 @@ function fixture(overrides = {}) {
   };
   const result = { ...base, ...overrides, totals: { ...base.totals, ...(overrides.totals || {}) }, metrics: { ...base.metrics, ...(overrides.metrics || {}) } };
   if (!Object.hasOwn(overrides.totals || {}, "totalNewMoneyReceived")) result.totals.totalNewMoneyReceived = result.totals.cashRevenue + result.totals.transferRevenue;
+  if (!Object.hasOwn(overrides.totals || {}, "netCash")) result.totals.netCash = result.totals.cashRevenue - result.totals.refundCashDisbursed - result.totals.expenses;
+  if (!Object.hasOwn(overrides.totals || {}, "cashToDeliver")) result.totals.cashToDeliver = result.totals.netCash;
   return result;
 }
 
@@ -105,8 +107,8 @@ test("render usa exclusivamente totales backend, fórmula visual y métricas rea
   const { summary, nodes } = setup();
   summary.renderSummary(fixture());
   const output = nodes.financeSummaryResult.innerHTML;
-  for (const text of ["Fondo inicial", "Dinero nuevo recibido", "Efectivo", "Transferencias", "Gastos", "Efectivo esperado", "$2,000.00", "$10,000.00", "$3,000.00", "$5,000.00"]) assert.match(output, new RegExp(text.replace("$", "\\$")));
-  assert.match(output, /Fondo inicial \+ efectivo − gastos = efectivo esperado/i);
+  for (const text of ["Fondo inicial", "Dinero nuevo recibido", "Efectivo", "Transferencias", "Gastos", "Efectivo neto", "Efectivo total esperado", "$2,000.00", "$10,000.00", "$3,000.00", "$5,000.00"]) assert.match(output, new RegExp(text.replace("$", "\\$")));
+  assert.match(output, /Efectivo neto \+ fondo fijo = efectivo total esperado/i);
   assert.match(output, /<strong>2<\/strong> Citas completadas/);
   assert.match(output, /<strong>1<\/strong> Sin monto registrado/);
 });
@@ -176,7 +178,7 @@ test("alerta usa singular, plural y desaparece en cero; cero sin reward no inven
   assert.match(nodes.financeSummaryResult.innerHTML, /Hay 1 cita completada/);
   const plural = fixture({ metrics: { appointmentsCompleted: 2, appointmentsWithAmount: 0, appointmentsWithoutAmount: 2 } });
   plural.days[0].appointments[0].amountStatus = "missing"; plural.days[0].appointments[0].amountCharged = null;
-  plural.totals.serviceRevenue = 0; plural.totals.cashRevenue = 0; plural.totals.transferRevenue = 0; plural.totals.totalNewMoneyReceived = 0; plural.totals.expectedCash = -1000; plural.days[0].serviceRevenue = 0; plural.days[0].cashRevenue = 0; plural.days[0].transferRevenue = 0; plural.days[0].cashMovement = -3000;
+  plural.totals.serviceRevenue = 0; plural.totals.cashRevenue = 0; plural.totals.transferRevenue = 0; plural.totals.totalNewMoneyReceived = 0; plural.totals.netCash = -3000; plural.totals.cashToDeliver = -3000; plural.totals.expectedCash = -1000; plural.days[0].serviceRevenue = 0; plural.days[0].cashRevenue = 0; plural.days[0].transferRevenue = 0; plural.days[0].cashMovement = -3000;
   summary.renderSummary(plural); assert.match(nodes.financeSummaryResult.innerHTML, /Hay 2 citas completadas/);
   const zero = fixture({ totals: { serviceRevenue: 0, cashRevenue: 0, transferRevenue: 0, unclassifiedRevenue: 0, expenses: 3000, expectedCash: -1000 }, metrics: { appointmentsCompleted: 1, appointmentsWithAmount: 1, appointmentsWithoutAmount: 0 } });
   zero.days[0].appointments = [zero.days[0].appointments[0]]; zero.days[0].appointments[0].amountCharged = 0; zero.days[0].appointments[0].rewardApplied = false;
@@ -210,7 +212,7 @@ test("7 días con 100 citas y 100 gastos renderizan en tiempo razonable sin URLs
   data.days[0].appointments = Array.from({ length: 100 }, (_, index) => ({ id: `a${index}`, date: "2026-08-15", time: "09:00", customer: `Cliente ${index}`, description: "Servicio", items: [{ type: "pet", name: `Mascota ${index}` }], amountCharged: 10, amountStatus: "recorded", paymentMethod: "cash", rewardApplied: false }));
   data.days[0].expenses = Array.from({ length: 100 }, (_, index) => ({ id: `e${index}`, description: `Gasto ${index}`, expenseDate: "2026-08-15", amount: 5, hasTicket: index % 2 === 0 }));
   data.days[0].serviceRevenue = 1000; data.days[0].cashRevenue = 1000; data.days[0].transferRevenue = 0; data.days[0].expensesTotal = 500; data.days[0].cashMovement = 500;
-  data.totals.serviceRevenue = 1000; data.totals.cashRevenue = 1000; data.totals.transferRevenue = 0; data.totals.totalNewMoneyReceived = 1000; data.totals.expenses = 500; data.totals.expectedCash = 2500;
+  data.totals.serviceRevenue = 1000; data.totals.cashRevenue = 1000; data.totals.transferRevenue = 0; data.totals.totalNewMoneyReceived = 1000; data.totals.expenses = 500; data.totals.netCash = 500; data.totals.cashToDeliver = 500; data.totals.expectedCash = 2500;
   data.metrics = { appointmentsCompleted: 100, appointmentsWithAmount: 100, appointmentsWithoutAmount: 0, activeExpenses: 100 };
   const started = performance.now(); summary.renderSummary(data); const elapsed = performance.now() - started;
   assert.ok(elapsed < 1000, `render tardó ${elapsed}ms`);
@@ -333,9 +335,75 @@ test("builder puro produce el string básico completo sin consultar ni mutar el 
   const { summary } = setup(); const data = rangedFixture("2026-08-17", "2026-08-17");
   const before = JSON.stringify(data); const message = summary.buildFinanceSummaryMessage(data);
   for (const expected of ["🐾 WOOF & WASH", "• Aracely — Kayse y Mila — $10,000.00 · Efectivo", "Efectivo: $6,000.00",
-    "Transferencias: $4,000.00", "💵 Dinero nuevo recibido: $10,000.00", "💰 Efectivo esperado: $5,000.00"]) assert.match(message, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    "Transferencias: $4,000.00", "💵 Dinero nuevo recibido: $10,000.00", "🧮 Efectivo neto: $3,000.00",
+    "💰 Efectivo total esperado: $5,000.00", "📦 Efectivo a entregar: $3,000.00"]) assert.match(message, new RegExp(expected.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.equal(JSON.stringify(data), before);
   assert.doesNotMatch(source.match(/function buildFinanceSummaryMessage[\s\S]+?\n  }/)?.[0] || "", /fetch|agendaFetch|document|localStorage/);
+});
+
+test("mensaje concilia 10,000 efectivo, 8,000 transferencia, 3,500 gastos y una corrección de 500", () => {
+  const { summary } = setup();
+  const before = fixture({
+    totals: {
+      serviceRevenue: 18000, cashRevenue: 10000, transferRevenue: 8000,
+      unclassifiedRevenue: 0, expenses: 3500, expectedCash: 8500
+    },
+    metrics: { appointmentsCompleted: 3, appointmentsWithAmount: 3, appointmentsWithoutAmount: 0, activeExpenses: 1 }
+  });
+  before.days[0] = {
+    ...before.days[0],
+    serviceRevenue: 18000,
+    cashRevenue: 10000,
+    transferRevenue: 8000,
+    expensesTotal: 3500,
+    cashMovement: 6500,
+    appointments: [
+      { ...before.days[0].appointments[0], id: "cash-9500", amountCharged: 9500, paymentMethod: "cash" },
+      { ...before.days[0].appointments[0], id: "cash-500", amountCharged: 500, paymentMethod: "cash" },
+      { ...before.days[0].appointments[0], id: "transfer-8000", amountCharged: 8000, paymentMethod: "transfer" }
+    ]
+  };
+  before.days[0].expenses[0].amount = 3500;
+  assert.equal(summary.validSummary(before), true);
+  const beforeMessage = summary.buildFinanceSummaryMessage(before);
+  for (const expected of [
+    "Total ingresos en efectivo: $10,000.00",
+    "Total ingresos por transferencia: $8,000.00",
+    "Total de gastos: $3,500.00",
+    "Efectivo neto: $6,500.00",
+    "Fondo fijo que permanece con Leo: $2,000.00",
+    "Efectivo total esperado: $8,500.00",
+    "Efectivo a entregar: $6,500.00"
+  ]) assert.ok(beforeMessage.includes(expected), expected);
+  assert.equal((beforeMessage.match(/Fondo fijo que permanece con Leo:/g) || []).length, 1);
+
+  const after = structuredClone(before);
+  after.totals.cashRevenue = 9500;
+  after.totals.transferRevenue = 8500;
+  after.totals.netCash = 6000;
+  after.totals.cashToDeliver = 6000;
+  after.totals.expectedCash = 8000;
+  after.days[0].appointments[1].paymentMethod = "transfer";
+  after.days[1] = {
+    ...after.days[1],
+    cashRevenue: -500,
+    transferRevenue: 500,
+    cashMovement: -500
+  };
+  assert.equal(summary.validSummary(after), true);
+  const afterMessage = summary.buildFinanceSummaryMessage(after);
+  for (const expected of [
+    "Total ingresos en efectivo: $9,500.00",
+    "Total ingresos por transferencia: $8,500.00",
+    "Total de gastos: $3,500.00",
+    "Efectivo neto: $6,000.00",
+    "Efectivo total esperado: $8,000.00",
+    "Efectivo a entregar: $6,000.00",
+    "Martes 18 de agosto",
+    "Efectivo: -$500.00",
+    "Transferencias: $500.00"
+  ]) assert.ok(afterMessage.includes(expected), expected);
+  assert.equal((afterMessage.match(/Fondo fijo que permanece con Leo:/g) || []).length, 1);
 });
 
 test("periodos civiles cubren mismo día, mes, cruce de mes y cruce de año", () => {
@@ -355,7 +423,7 @@ test("builder omite días vacíos, distingue cero, reward, missing, negativos y 
   data.days[0].appointments[0].amountCharged = 0; data.days[0].appointments[0].rewardApplied = true; data.days[0].expenses[0].amount = 3500;
   const message = summary.buildFinanceSummaryMessage(data);
   assert.match(message, /\$0\.00 · Efectivo \(servicio gratis\)/); assert.match(message, /⚠️ Sin monto registrado/);
-  assert.match(message, /Movimiento de efectivo del día: -\$3,500\.00/); assert.match(message, /Efectivo esperado: -\$1,500\.00/);
+  assert.match(message, /Movimiento de efectivo del día: -\$3,500\.00/); assert.match(message, /Efectivo total esperado: -\$1,500\.00/);
   assert.doesNotMatch(message, /Martes 18|Sin movimientos|comprobante|ticket/i);
   const plural = structuredClone(data); plural.metrics.appointmentsWithAmount = 0; plural.metrics.appointmentsWithoutAmount = 2;
   plural.days[0].appointments[0].amountStatus = "missing"; plural.days[0].appointments[0].amountCharged = null;
@@ -366,7 +434,7 @@ test("periodo vacío genera mensaje compacto con totales backend", () => {
   const { summary } = setup(); const data = fixture({ totals: { serviceRevenue: 0, cashRevenue: 0, transferRevenue: 0, unclassifiedRevenue: 0, expenses: 0, expectedCash: 2000 }, metrics: { appointmentsCompleted: 0, appointmentsWithAmount: 0, appointmentsWithoutAmount: 0, activeExpenses: 0 } });
   data.days = data.days.map((day) => ({ ...day, serviceRevenue: 0, cashRevenue: 0, transferRevenue: 0, unclassifiedRevenue: 0, expensesTotal: 0, cashMovement: 0, appointments: [], expenses: [] }));
   const message = summary.buildFinanceSummaryMessage(data);
-  assert.match(message, /No hubo ingresos ni gastos registrados/); assert.match(message, /Efectivo esperado: \$2,000\.00/);
+  assert.match(message, /No hubo ingresos ni gastos registrados/); assert.match(message, /Efectivo total esperado: \$2,000\.00/); assert.match(message, /Efectivo a entregar: \$0\.00/);
   assert.doesNotMatch(message, /Movimiento de efectivo del día|⚠️/);
 });
 
@@ -394,7 +462,7 @@ test("preview, portapapeles y WhatsApp comparten exactamente un string sin GET n
 
 test("invalidación y cambio de inputs bloquean generar, copiar y WhatsApp hasta refetch", async () => {
   const copied = []; const opened = []; const { summary, nodes } = setup({ clipboard: { writeText: async (value) => copied.push(value) }, open: (...args) => opened.push(args) });
-  const responses = [rangedFixture("2026-08-17", "2026-08-21"), rangedFixture("2026-08-17", "2026-08-21")]; responses[1].totals.serviceRevenue = 11000; responses[1].totals.cashRevenue = 7000; responses[1].totals.totalNewMoneyReceived = 11000; responses[1].totals.expectedCash = 6000; responses[1].days[0].serviceRevenue = 11000; responses[1].days[0].cashRevenue = 7000; responses[1].days[0].cashMovement = 4000; responses[1].days[0].appointments[0].amountCharged = 11000;
+  const responses = [rangedFixture("2026-08-17", "2026-08-21"), rangedFixture("2026-08-17", "2026-08-21")]; responses[1].totals.serviceRevenue = 11000; responses[1].totals.cashRevenue = 7000; responses[1].totals.totalNewMoneyReceived = 11000; responses[1].totals.netCash = 4000; responses[1].totals.cashToDeliver = 4000; responses[1].totals.expectedCash = 6000; responses[1].days[0].serviceRevenue = 11000; responses[1].days[0].cashRevenue = 7000; responses[1].days[0].cashMovement = 4000; responses[1].days[0].appointments[0].amountCharged = 11000;
   nodes.financeSummaryFrom.value = "2026-08-17"; nodes.financeSummaryTo.value = "2026-08-21";
   summary.init({ fetcher: async () => responses.shift(), getInitialRange: async () => null }); await summary.activate();
   nodes.financeSummaryGenerate.listeners.click[0](); summary.invalidate();

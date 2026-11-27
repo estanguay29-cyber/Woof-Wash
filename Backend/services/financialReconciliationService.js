@@ -186,8 +186,9 @@ function reconcileFinancialPeriod({
   const totalTransferReceivedCents = ledger.totalTransferReceivedCents + legacyTransferCents;
   const totalNewMoneyReceivedCents = totalCashReceivedCents + totalTransferReceivedCents;
   const expenseSummary = summarizeExpenses(expenses, receiptRange);
-  const expectedCashCents = OPENING_FUND_CENTS + totalCashReceivedCents
+  const netCashCents = totalCashReceivedCents
     - ledger.giftCardRefundCashDisbursedCents - expenseSummary.expenseCents;
+  const expectedCashCents = OPENING_FUND_CENTS + netCashCents;
   const giftCardBalances = summarizeBalances(giftCards, { asOf });
   const unresolvedSettlementHistory = [...settlementState.allAppointmentIds]
     .filter((appointmentId) => !settlementState.active.has(appointmentId));
@@ -214,6 +215,8 @@ function reconcileFinancialPeriod({
       openingFundCents: OPENING_FUND_CENTS,
       expenseCents: expenseSummary.expenseCents,
       refundDisbursedCents: ledger.giftCardRefundCashDisbursedCents,
+      netCashCents,
+      cashToDeliverCents: netCashCents,
       expectedCashCents
     }),
     giftCards: giftCardBalances,

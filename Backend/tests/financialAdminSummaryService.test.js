@@ -11,7 +11,10 @@ function query(result) {
 
 test("totales híbridos separan valor de servicio, dinero nuevo, canje y desembolsos", () => {
   const totals = totalsFrom({
-    cash: { openingFundCents: 200000, expenseCents: 30000, expectedCashCents: 235000 },
+    cash: {
+      openingFundCents: 200000, expenseCents: 30000,
+      netCashCents: 35000, cashToDeliverCents: 35000, expectedCashCents: 235000
+    },
     service: { serviceValueCents: 160000, legacyUnclassifiedCents: 0, giftCardAppliedCents: 80000 },
     receipts: {
       totalCashReceivedCents: 75000, totalTransferReceivedCents: 90000, totalNewMoneyReceivedCents: 165000,
@@ -24,6 +27,8 @@ test("totales híbridos separan valor de servicio, dinero nuevo, canje y desembo
   assert.equal(totals.serviceValue, 1600);
   assert.equal(totals.totalNewMoneyReceived, 1650);
   assert.equal(totals.giftCardApplied, 800);
+  assert.equal(totals.netCash, 350);
+  assert.equal(totals.cashToDeliver, 350);
   assert.equal(totals.expectedCash, 2350);
   assert.equal(totals.refundCashDisbursed, 100);
   assert.equal(totals.giftCardAvailableBalance, 700);
@@ -44,6 +49,8 @@ test("servicio administrativo concilia histórico, venta Gift Card y gasto sin d
   assert.equal(result.totals.cashRevenue, 800);
   assert.equal(result.totals.transferRevenue, 500);
   assert.equal(result.totals.totalNewMoneyReceived, 1300);
+  assert.equal(result.totals.netCash, 700);
+  assert.equal(result.totals.cashToDeliver, 700);
   assert.equal(result.totals.expectedCash, 2700);
   assert.equal(result.totals.giftCardAvailableBalance, 500);
   assert.equal(result.days[0].cashMovement, 700);

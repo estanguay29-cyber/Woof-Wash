@@ -34,6 +34,12 @@
   };
   const formatMoney = (value) => moneyFormatter.format(value);
   const formatMovement = (value) => value > 0 ? `+${formatMoney(value)}` : formatMoney(value);
+  const hasDayFinancialActivity = (day = {}) => Boolean(
+    day.appointments?.length || day.expenses?.length
+    || [day.cashRevenue, day.transferRevenue, day.cashMovement, day.giftCardSales,
+      day.refundsPaid, day.refundCashDisbursed, day.refundTransferDisbursed]
+      .some((value) => typeof value === "number" && value !== 0)
+  );
   const formatCivilDate = (value, options = {}) => {
     if (!isCivilDate(value)) return "Fecha inválida";
     const [year, month, day] = value.split("-").map(Number);
@@ -65,7 +71,7 @@
   function buildFinanceSummaryMessage(summary) {
     if (!validSummary(summary)) throw new TypeError("INVALID_FINANCE_SUMMARY");
     const lines = ["🐾 WOOF & WASH", "Resumen de operación", "", `📅 ${formatMessagePeriod(summary.period.from, summary.period.to)}`];
-    const movementDays = summary.days.filter((day) => day.appointments.length || day.expenses.length);
+    const movementDays = summary.days.filter(hasDayFinancialActivity);
     if (!movementDays.length) lines.push("", "No hubo ingresos ni gastos registrados en este periodo.");
     movementDays.forEach((day) => {
       lines.push("", normalizeMessageText(formatCivilDate(day.date, { weekday: "long" })).replace(/,\s*/u, " ").replace(/^./u, (letter) => letter.toUpperCase()));
@@ -80,7 +86,7 @@
           lines.push(`• ${identity} — ${formatMoney(appointment.amountCharged)} · ${method}${appointment.amountCharged === 0 && appointment.rewardApplied === true ? " (servicio gratis)" : ""}`);
         }
       });
-      if (day.appointments.length) {
+      if (hasDayFinancialActivity(day)) {
         lines.push(`Ingresos del día: ${formatMoney(day.serviceRevenue)}`,
           `Efectivo: ${formatMoney(day.cashRevenue)}`, `Transferencias: ${formatMoney(day.transferRevenue)}`);
         if (day.unclassifiedRevenue > 0) lines.push(`Sin clasificar: ${formatMoney(day.unclassifiedRevenue)}`);
@@ -92,16 +98,20 @@
       }
       lines.push("", `Movimiento de efectivo del día: ${formatMovement(day.cashMovement)}`);
     });
-    lines.push("", "────────────", "", `💰 Fondo inicial: ${formatMoney(summary.totals.openingFund)}`,
+    lines.push("", "────────────", "",
       `🧾 Valor de servicios: ${formatMoney(summary.totals.serviceRevenue)}`,
       `💵 Dinero nuevo recibido: ${formatMoney(summary.totals.totalNewMoneyReceived)}`,
-      `💵 Efectivo: ${formatMoney(summary.totals.cashRevenue)}`,
-      `🏦 Transferencias: ${formatMoney(summary.totals.transferRevenue)}`,
+      `💵 Total ingresos en efectivo: ${formatMoney(summary.totals.cashRevenue)}`,
+      `🏦 Total ingresos por transferencia: ${formatMoney(summary.totals.transferRevenue)}`,
       `🎁 Ventas Gift Card: ${formatMoney(summary.totals.giftCardSalesCash + summary.totals.giftCardSalesTransfer)}`,
       `🎟️ Canjes Gift Card: ${formatMoney(summary.totals.giftCardApplied)}`,
       `↩️ Devoluciones pagadas: ${formatMoney(summary.totals.refundCashDisbursed + summary.totals.refundTransferDisbursed)}`,
-      `📉 Gastos: ${formatMoney(summary.totals.expenses)}`,
-      `💰 Efectivo esperado: ${formatMoney(summary.totals.expectedCash)}`);
+      `📉 Total de gastos: ${formatMoney(summary.totals.expenses)}`,
+      `🧮 Efectivo neto: ${formatMoney(summary.totals.netCash)}`,
+      `🏦 Fondo fijo que permanece con Leo: ${formatMoney(summary.totals.openingFund)}`,
+      `💰 Efectivo total esperado: ${formatMoney(summary.totals.expectedCash)}`,
+      `📦 Efectivo a entregar: ${formatMoney(summary.totals.cashToDeliver)}`,
+      "Fórmula: efectivo neto + fondo fijo = efectivo total esperado.");
     if (summary.totals.unclassifiedRevenue > 0) lines.push("",
       `⚠️ Cobros pendientes de clasificar: ${formatMoney(summary.totals.unclassifiedRevenue)}`,
       "El efectivo esperado puede variar hasta clasificar estos cobros.");
@@ -122,7 +132,7 @@
 
   function validSummary(data) {
     if (!data || typeof data !== "object" || !data.period || !data.totals || !data.metrics || !Array.isArray(data.days)) return false;
-    const totals = ["openingFund", "serviceRevenue", "cashRevenue", "transferRevenue", "unclassifiedRevenue", "expenses", "expectedCash", "totalNewMoneyReceived", "giftCardSalesCash", "giftCardSalesTransfer", "giftCardApplied", "refundCashDisbursed", "refundTransferDisbursed"];
+    const totals = ["openingFund", "serviceRevenue", "cashRevenue", "transferRevenue", "unclassifiedRevenue", "expenses", "netCash", "cashToDeliver", "expectedCash", "totalNewMoneyReceived", "giftCardSalesCash", "giftCardSalesTransfer", "giftCardApplied", "refundCashDisbursed", "refundTransferDisbursed"];
     const metrics = ["appointmentsCompleted", "appointmentsWithAmount", "appointmentsWithoutAmount", "activeExpenses"];
     if (!isCivilDate(data.period.from) || !isCivilDate(data.period.to) || data.period.timezone !== "America/Mexico_City") return false;
     if (!totals.every((key) => typeof data.totals[key] === "number" && Number.isFinite(data.totals[key]))) return false;
@@ -130,18 +140,27 @@
     if (data.metrics.appointmentsWithAmount + data.metrics.appointmentsWithoutAmount !== data.metrics.appointmentsCompleted) return false;
     const newMoney = Math.round(data.totals.cashRevenue * 100) + Math.round(data.totals.transferRevenue * 100);
     if (newMoney !== Math.round(data.totals.totalNewMoneyReceived * 100)) return false;
-    const formula = Math.round(data.totals.openingFund * 100) + Math.round(data.totals.cashRevenue * 100) - Math.round(data.totals.refundCashDisbursed * 100) - Math.round(data.totals.expenses * 100);
-    if (formula !== Math.round(data.totals.expectedCash * 100)) return false;
+    const netCash = Math.round(data.totals.cashRevenue * 100) - Math.round(data.totals.refundCashDisbursed * 100) - Math.round(data.totals.expenses * 100);
+    if (netCash !== Math.round(data.totals.netCash * 100)
+        || netCash !== Math.round(data.totals.cashToDeliver * 100)
+        || Math.round(data.totals.openingFund * 100) + netCash !== Math.round(data.totals.expectedCash * 100)) return false;
     const expectedDays = civilDayNumber(data.period.to) - civilDayNumber(data.period.from) + 1;
     if (expectedDays < 1 || data.days.length !== expectedDays) return false;
-    let revenueCents = 0; let expenseCents = 0; let appointmentCount = 0; let withAmountCount = 0; let expenseCount = 0;
+    let revenueCents = 0; let cashCents = 0; let transferCents = 0;
+    let refundCashCents = 0; let refundTransferCents = 0; let expenseCents = 0;
+    let appointmentCount = 0; let withAmountCount = 0; let expenseCount = 0;
     const validDays = data.days.every((day, index) => {
       if (!day || !isCivilDate(day.date) || !Array.isArray(day.appointments) || !Array.isArray(day.expenses)) return false;
       if (![day.serviceRevenue, day.cashRevenue, day.transferRevenue, day.unclassifiedRevenue, day.expensesTotal, day.cashMovement].every((value) => typeof value === "number" && Number.isFinite(value))) return false;
       const expectedDate = new Date((civilDayNumber(data.period.from) + index) * 86400000).toISOString().slice(0, 10);
       if (day.date !== expectedDate
         || Math.round(day.cashRevenue * 100) - Math.round((day.refundCashDisbursed || 0) * 100) - Math.round(day.expensesTotal * 100) !== Math.round(day.cashMovement * 100)) return false;
-      revenueCents += Math.round(day.serviceRevenue * 100); expenseCents += Math.round(day.expensesTotal * 100);
+      revenueCents += Math.round(day.serviceRevenue * 100);
+      cashCents += Math.round(day.cashRevenue * 100);
+      transferCents += Math.round(day.transferRevenue * 100);
+      refundCashCents += Math.round((day.refundCashDisbursed || 0) * 100);
+      refundTransferCents += Math.round((day.refundTransferDisbursed || 0) * 100);
+      expenseCents += Math.round(day.expensesTotal * 100);
       appointmentCount += day.appointments.length; expenseCount += day.expenses.length;
       withAmountCount += day.appointments.filter((appointment) => appointment?.amountStatus === "recorded").length;
       return day.appointments.every((appointment) => appointment && typeof appointment === "object"
@@ -158,6 +177,10 @@
     });
     return validDays
       && revenueCents === Math.round(data.totals.serviceRevenue * 100)
+      && cashCents === Math.round(data.totals.cashRevenue * 100)
+      && transferCents === Math.round(data.totals.transferRevenue * 100)
+      && refundCashCents === Math.round(data.totals.refundCashDisbursed * 100)
+      && refundTransferCents === Math.round(data.totals.refundTransferDisbursed * 100)
       && expenseCents === Math.round(data.totals.expenses * 100)
       && appointmentCount === data.metrics.appointmentsCompleted
       && withAmountCount === data.metrics.appointmentsWithAmount
@@ -185,7 +208,7 @@
   }
 
   function renderDay(day, expanded) {
-    const hasMovements = day.appointments.length > 0 || day.expenses.length > 0;
+    const hasMovements = hasDayFinancialActivity(day);
     const panelId = `financeSummaryDay-${escapeHtml(day.date)}`;
     if (!hasMovements) return `<article class="finance-summary-day is-empty"><div class="finance-summary-day-empty">
       <strong>${escapeHtml(formatCivilDate(day.date, { weekday: "long" }))}</strong><span>Sin movimientos</span>
@@ -294,7 +317,7 @@
   function renderSummary(data) {
     if (!validSummary(data)) throw new TypeError("INVALID_FINANCE_SUMMARY");
     const result = byId("financeSummaryResult");
-    const firstMovement = data.days.findIndex((day) => day.appointments.length || day.expenses.length);
+    const firstMovement = data.days.findIndex(hasDayFinancialActivity);
     const noMovements = firstMovement === -1;
     result.innerHTML = `<div class="finance-summary-heading"><div><p class="admin-kicker">Lectura administrativa</p><h2>Resumen financiero</h2>
       <p>${escapeHtml(formatCivilDate(data.period.from))} – ${escapeHtml(formatCivilDate(data.period.to, { year: "numeric" }))}</p></div>
@@ -305,10 +328,11 @@
         <article><span>Dinero nuevo recibido</span><strong>${escapeHtml(formatMoney(data.totals.totalNewMoneyReceived))}</strong><small>Efectivo ${escapeHtml(formatMoney(data.totals.cashRevenue))} · Transferencias ${escapeHtml(formatMoney(data.totals.transferRevenue))}</small></article>
         <article><span>Gift Cards</span><strong>${escapeHtml(formatMoney(data.totals.giftCardApplied))} canjeado</strong><small>Ventas ${escapeHtml(formatMoney(data.totals.giftCardSalesCash + data.totals.giftCardSalesTransfer))}</small></article>
         <article><span>Gastos y devoluciones</span><strong>${escapeHtml(formatMoney(data.totals.expenses + data.totals.refundCashDisbursed + data.totals.refundTransferDisbursed))}</strong></article>
-        <article class="finance-summary-closing${data.totals.expectedCash < 0 ? " is-negative" : ""}"><span>Efectivo esperado</span><strong>${escapeHtml(formatMoney(data.totals.expectedCash))}</strong><small>Fondo + efectivo − devoluciones en efectivo − gastos</small></article>
+        <article class="finance-summary-closing${data.totals.netCash < 0 ? " is-negative" : ""}"><span>Efectivo neto / a entregar</span><strong>${escapeHtml(formatMoney(data.totals.cashToDeliver))}</strong><small>Efectivo − devoluciones en efectivo − gastos</small></article>
+        <article class="finance-summary-closing${data.totals.expectedCash < 0 ? " is-negative" : ""}"><span>Efectivo total esperado</span><strong>${escapeHtml(formatMoney(data.totals.expectedCash))}</strong><small>Efectivo neto + fondo fijo</small></article>
       </div>
-      <div class="finance-summary-formula" aria-label="Fórmula del efectivo esperado"><strong>${escapeHtml(formatMoney(data.totals.openingFund))} + ${escapeHtml(formatMoney(data.totals.cashRevenue))} − ${escapeHtml(formatMoney(data.totals.refundCashDisbursed))} − ${escapeHtml(formatMoney(data.totals.expenses))} = ${escapeHtml(formatMoney(data.totals.expectedCash))}</strong>
-        <span>Fondo inicial + efectivo − gastos = efectivo esperado</span></div>
+      <div class="finance-summary-formula" aria-label="Fórmula del efectivo esperado"><strong>${escapeHtml(formatMoney(data.totals.netCash))} + ${escapeHtml(formatMoney(data.totals.openingFund))} = ${escapeHtml(formatMoney(data.totals.expectedCash))}</strong>
+        <span>Efectivo neto + fondo fijo = efectivo total esperado · A entregar: ${escapeHtml(formatMoney(data.totals.cashToDeliver))}</span></div>
       <div class="finance-summary-metrics" aria-label="Métricas del periodo">
         <span><strong>${data.metrics.appointmentsCompleted}</strong> Citas completadas</span><span><strong>${data.metrics.appointmentsWithAmount}</strong> Con monto registrado</span>
         <span><strong>${data.metrics.appointmentsWithoutAmount}</strong> Sin monto registrado</span><span><strong>${data.metrics.activeExpenses}</strong> Gastos registrados</span>

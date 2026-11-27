@@ -36,6 +36,8 @@ function totalsFrom(reconciliation) {
     netCashFlow: money(reconciliation.receipts.netCashFlowCents),
     netTransferFlow: money(reconciliation.receipts.netTransferFlowCents),
     expenses: money(reconciliation.cash.expenseCents),
+    netCash: money(reconciliation.cash.netCashCents),
+    cashToDeliver: money(reconciliation.cash.cashToDeliverCents),
     expectedCash: money(reconciliation.cash.expectedCashCents),
     giftCardAvailableBalance: money(reconciliation.giftCards.availableAmountCents),
     giftCardExpiredBalance: money(reconciliation.giftCards.expiredAmountCents)
