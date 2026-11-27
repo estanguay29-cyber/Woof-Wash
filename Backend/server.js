@@ -2940,6 +2940,8 @@ function construirCitaAdmin(cita) {
     fechaCalificacion: obj.fechaCalificacion || null,
     totalCobrado: Number.isFinite(obj.totalCobrado) ? obj.totalCobrado : null,
     paymentMethod: weeklyRevenueService.PAYMENT_METHODS.includes(obj.paymentMethod) ? obj.paymentMethod : null,
+    activeSettlementId: obj.activeSettlementId ? String(obj.activeSettlementId) : "",
+    financialVersion: Number.isInteger(obj.financialVersion) ? obj.financialVersion : 0,
     ingresoAproximadoMxn: Number.isFinite(obj.ingresoAproximadoMxn) ? obj.ingresoAproximadoMxn : 0,
     inicioServicioAt: obj.inicioServicioAt || null,
     finServicioAt: obj.finServicioAt || null,
@@ -6146,6 +6148,8 @@ app.get("/admin/appointments/weekly-revenue", auth, requireAdmin, async (req, re
         montoEstado: charged.valid ? "registrado" : charged.reason,
         paymentMethod: charged.valid && weeklyRevenueService.PAYMENT_METHODS.includes(appointment.paymentMethod)
           ? appointment.paymentMethod : null,
+        activeSettlementId: appointment.activeSettlementId ? String(appointment.activeSettlementId) : null,
+        financialVersion: Number.isInteger(appointment.financialVersion) ? appointment.financialVersion : 0,
         rewardGratisAplicado: appointment.rewardGratisAplicado === true
       };
     });

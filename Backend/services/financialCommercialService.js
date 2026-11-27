@@ -89,6 +89,9 @@ function createArtifactProbe(models) {
       } else if (command.commandType === "complete_appointment") {
         const settlement = await models.AppointmentPaymentSettlement.findOne({ operationId }).lean();
         if (settlement) return { result: "confirmed", resultRefs: { appointmentId: String(settlement.appointmentId), settlementId: String(settlement._id) } };
+      } else if (command.commandType === "revise_settlement") {
+        const settlement = await models.AppointmentPaymentSettlement.findOne({ operationId }).lean();
+        if (settlement) return { result: "confirmed", resultRefs: { appointmentId: String(settlement.appointmentId), settlementId: String(settlement._id) } };
       } else if (command.commandType === "request_gift_card_refund") {
         const refund = await models.GiftCardRefund.findOne({ operationId }).lean();
         if (refund) return { result: "confirmed", resultRefs: { giftCardId: String(refund.giftCardId), refundId: String(refund._id) } };
@@ -352,6 +355,126 @@ function createFinancialCommercialService({
       return {
         resultRefs: { appointmentId: String(appointmentObjectId), settlementId: String(settlementId) },
         settlement: { id: String(settlementId), classification: allocation.classification, serviceValueCents: serviceValue, newMoneyReceivedCents: allocation.newMoneyReceivedCents }
+      };
+    });
+  }
+
+  function weekStartForCivilDate(civilDate) {
+    const [year, month, day] = civilDate.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+    date.setUTCDate(date.getUTCDate() - daysSinceMonday);
+    return date.toISOString().slice(0, 10);
+  }
+
+  async function reviseSettlement({ actorUserId, idempotencyKey, appointmentId, newPaymentMethod, reason, expectedFinancialVersion } = {}) {
+    const actor = id(actorUserId, "actorUserId");
+    const appointmentObjectId = id(appointmentId, "appointmentId");
+    const nextMethod = paymentMethod(newPaymentMethod);
+    const why = requiredReason(reason);
+    if (!Number.isInteger(expectedFinancialVersion) || expectedFinancialVersion < 0) {
+      fail(400, "INVALID_FINANCIAL_VERSION", "expectedFinancialVersion debe ser un entero no negativo");
+    }
+    const correctionDate = GiftCard.civilDateInMexico(clock.now());
+    const weekStart = weekStartForCivilDate(correctionDate);
+    const payload = {
+      appointmentId: String(appointmentObjectId), newPaymentMethod: nextMethod,
+      reason: why, expectedFinancialVersion
+    };
+    return execute({ actorUserId: actor, idempotencyKey, commandType: "revise_settlement", payload }, async ({ session, operationId }) => {
+      const appointment = await models.Appointment.findById(appointmentObjectId).session(session).lean();
+      if (!appointment) fail(404, "APPOINTMENT_NOT_FOUND", "Cita no encontrada");
+      if (appointment.estado !== "completada") fail(409, "APPOINTMENT_NOT_COMPLETED", "Solo puede corregirse una cita completada");
+      if (!appointment.activeSettlementId) fail(409, "SETTLEMENT_NOT_ACTIVE", "La cita no tiene liquidacion activa");
+      if (appointment.financialVersion !== expectedFinancialVersion) {
+        fail(409, "APPOINTMENT_VERSION_CONFLICT", "La cita cambio antes de confirmar la correccion");
+      }
+      if (!FinancialEntry.validCivilDate(appointment.fecha)
+          || appointment.fecha < weekStart || appointment.fecha > correctionDate) {
+        fail(409, "CLOSED_FINANCIAL_PERIOD", "Por seguridad, solo pueden corregirse citas de la semana financiera en curso");
+      }
+
+      const settlement = await models.AppointmentPaymentSettlement.findOne({
+        _id: appointment.activeSettlementId, appointmentId: appointmentObjectId, status: "active"
+      }).session(session).lean();
+      if (!settlement) fail(409, "SETTLEMENT_NOT_ACTIVE", "La liquidacion activa ya no esta disponible");
+      if (!["cash", "transfer"].includes(settlement.classification)
+          || (settlement.giftCardMovementIds || []).length > 0
+          || (settlement.financialEntryIds || []).length !== 1) {
+        fail(409, "SETTLEMENT_METHOD_NOT_SUPPORTED", "Solo pueden corregirse liquidaciones simples de efectivo o transferencia");
+      }
+      if (appointment.paymentMethod !== settlement.classification) {
+        fail(409, "SETTLEMENT_PROJECTION_MISMATCH", "El metodo proyectado en la cita no coincide con su liquidacion activa");
+      }
+      if (settlement.classification === nextMethod) {
+        fail(409, "SETTLEMENT_METHOD_UNCHANGED", "El nuevo metodo debe ser diferente al actual");
+      }
+      if (!Number.isInteger(settlement.revision) || settlement.revision < 1) {
+        fail(409, "SETTLEMENT_REVISION_INVALID", "La revision activa de la liquidacion no es valida");
+      }
+      if (!Number.isSafeInteger(settlement.serviceValueCents) || settlement.serviceValueCents <= 0
+          || Math.round(Number(appointment.totalCobrado) * 100) !== settlement.serviceValueCents) {
+        fail(409, "SETTLEMENT_AMOUNT_MISMATCH", "El importe de la cita no coincide con su liquidacion activa");
+      }
+
+      const originalEntry = await models.FinancialEntry.findById(settlement.financialEntryIds[0]).session(session).lean();
+      const expectedKind = `service_${settlement.classification}_receipt`;
+      if (!originalEntry || originalEntry.kind !== expectedKind || originalEntry.direction !== "credit"
+          || originalEntry.amountCents !== settlement.serviceValueCents
+          || String(originalEntry.appointmentId) !== String(appointmentObjectId)
+          || String(originalEntry.settlementId) !== String(settlement._id)) {
+        fail(409, "SETTLEMENT_LEDGER_MISMATCH", "La liquidacion activa no coincide con su movimiento financiero");
+      }
+
+      const successorId = new mongoose.Types.ObjectId();
+      const reversalEntryId = new mongoose.Types.ObjectId();
+      const correctedEntryId = new mongoose.Types.ObjectId();
+      await models.FinancialEntry.create([{
+        _id: reversalEntryId, kind: "receipt_reversal", direction: "debit",
+        amountCents: settlement.serviceValueCents, effectiveDate: correctionDate,
+        appointmentId: appointmentObjectId, settlementId: settlement._id,
+        operationId, actorUserId: actor, reversesEntryId: originalEntry._id, reason: why
+      }, {
+        _id: correctedEntryId, kind: `service_${nextMethod}_receipt`, direction: "credit",
+        amountCents: settlement.serviceValueCents, effectiveDate: correctionDate,
+        appointmentId: appointmentObjectId, settlementId: successorId,
+        operationId, actorUserId: actor, reason: why
+      }], { session, ordered: true });
+
+      const superseded = await models.AppointmentPaymentSettlement.findOneAndUpdate(
+        { _id: settlement._id, appointmentId: appointmentObjectId, status: "active" },
+        { $set: { status: "superseded", supersededBySettlementId: successorId } },
+        { returnDocument: "after", runValidators: true, session }
+      ).lean();
+      if (!superseded) fail(409, "SETTLEMENT_REVISION_CONFLICT", "La liquidacion cambio durante la correccion");
+
+      await models.AppointmentPaymentSettlement.create([{
+        _id: successorId, appointmentId: appointmentObjectId, revision: settlement.revision + 1,
+        serviceValueCents: settlement.serviceValueCents, classification: nextMethod, status: "active",
+        financialEntryIds: [correctedEntryId], giftCardMovementIds: [], operationId, createdBy: actor
+      }], { session });
+
+      const updatedAppointment = await models.Appointment.findOneAndUpdate({
+        _id: appointmentObjectId, estado: "completada", activeSettlementId: settlement._id,
+        financialVersion: expectedFinancialVersion, totalCobrado: settlement.serviceValueCents / 100
+      }, {
+        $set: { activeSettlementId: successorId, paymentMethod: nextMethod },
+        $inc: { financialVersion: 1 }
+      }, { returnDocument: "after", runValidators: true, session }).lean();
+      if (!updatedAppointment) fail(409, "APPOINTMENT_VERSION_CONFLICT", "La cita cambio durante la correccion");
+
+      return {
+        resultRefs: {
+          appointmentId: String(appointmentObjectId), previousSettlementId: String(settlement._id),
+          settlementId: String(successorId), reversalEntryId: String(reversalEntryId),
+          financialEntryId: String(correctedEntryId)
+        },
+        settlement: {
+          id: String(successorId), revision: settlement.revision + 1,
+          previousMethod: settlement.classification, classification: nextMethod,
+          serviceValueCents: settlement.serviceValueCents, correctionDate,
+          physicalRefundPerformed: false, financialVersion: expectedFinancialVersion + 1
+        }
       };
     });
   }
@@ -675,7 +798,7 @@ function createFinancialCommercialService({
     });
   }
 
-  return Object.freeze({ sellAmountGiftCard, activateAmountGiftCard, replaceLostGiftCard, confirmReplacementDelivery, settleAppointment, reverseSettlement, listAmountGiftCards, getAmountGiftCard, quoteAmountGiftCard, getOperationStatus, requestGiftCardRefund, authorizeGiftCardRefund, rejectGiftCardRefund, payGiftCardRefund, releaseGiftCardRefund });
+  return Object.freeze({ sellAmountGiftCard, activateAmountGiftCard, replaceLostGiftCard, confirmReplacementDelivery, settleAppointment, reviseSettlement, reverseSettlement, listAmountGiftCards, getAmountGiftCard, quoteAmountGiftCard, getOperationStatus, requestGiftCardRefund, authorizeGiftCardRefund, rejectGiftCardRefund, payGiftCardRefund, releaseGiftCardRefund });
 }
 
 module.exports = { FinancialCommercialError, createArtifactProbe, createFinancialCommercialService };

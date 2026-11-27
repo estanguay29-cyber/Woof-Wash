@@ -117,11 +117,16 @@ let detalleEstadoActualizando = false;
 let citaPendienteCompletar = null;
 let settlementIntentKey = null;
 let settlementIntentUncertain = false;
+let settlementRevisionContext = null;
+let settlementRevisionSubmitting = false;
+let settlementRevisionUncertain = false;
 let completePaymentMode = "cash";
 let completeGiftQuote = null;
 let completeGiftRemainderMode = "cash";
 const SETTLEMENT_INTENT_STORAGE_KEY = "ww_financial_settlement_intent_v1";
 const SETTLEMENT_INTENT_TTL_MS = 24 * 60 * 60 * 1000;
+const SETTLEMENT_REVISION_STORAGE_KEY = "ww_financial_settlement_revision_intent_v1";
+const SETTLEMENT_REVISION_TTL_MS = 24 * 60 * 60 * 1000;
 let citaPendienteCancelacionId = null;
 let filtroRangoActual = null;
 let filtroEstadoActual = "todos";
@@ -326,6 +331,10 @@ function renderWeeklyRevenue(data) {
   }
   list.innerHTML = data.citas.map((appointment) => {
     const registered = Number.isFinite(appointment.montoCobrado);
+    const hasRevisableSettlement = registered
+      && Boolean(appointment.activeSettlementId)
+      && Number.isInteger(appointment.financialVersion)
+      && ["cash", "transfer"].includes(appointment.paymentMethod);
     const amountLabel = registered
       ? `Cobrado: ${money(appointment.montoCobrado)}${appointment.montoCobrado === 0 && appointment.rewardGratisAplicado ? " — Canje o cortesía" : ""}`
       : appointment.montoEstado === "invalid" ? "Monto inválido — requiere corrección" : "Monto no registrado";
@@ -345,16 +354,24 @@ function renderWeeklyRevenue(data) {
         ${registered ? `<small class="weekly-revenue-payment${appointment.paymentMethod ? "" : " is-pending"}">${escapeHtml(paymentLabel)}</small>` : ""}
         <button type="button" class="admin-button admin-button-light" data-weekly-edit>${registered ? "Editar cobro" : "Registrar cobro"}</button>
       </div>
-      <form class="weekly-revenue-edit hidden" data-weekly-form>
-        <label>Monto cobrado
-          <input name="totalCobrado" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" value="${registered ? escapeHtml(String(appointment.montoCobrado)) : ""}" required>
-        </label>
-        <fieldset class="weekly-revenue-payment-field"><legend>Forma de pago</legend>
-          <label><input name="paymentMethod" type="radio" value="cash" ${appointment.paymentMethod === "cash" ? "checked" : ""} required><span>Efectivo</span></label>
-          <label><input name="paymentMethod" type="radio" value="transfer" ${appointment.paymentMethod === "transfer" ? "checked" : ""} required><span>Transferencia</span></label>
-          <label><input name="paymentMethod" type="radio" value="" ${appointment.paymentMethod == null ? "checked" : ""} required><span>Desconocido</span></label>
-        </fieldset>
-        <button type="submit" class="admin-button admin-button-dark">Guardar</button>
+      <form class="weekly-revenue-edit hidden${hasRevisableSettlement ? " is-protected" : ""}" data-weekly-form>
+        ${hasRevisableSettlement ? `
+          <div class="weekly-revenue-protected-copy">
+            <strong>Liquidación financiera activa</strong>
+            <span>El importe está protegido. Usa el flujo autorizado para corregir únicamente el método de pago.</span>
+          </div>
+          <button type="button" class="admin-button admin-button-dark" data-weekly-revise>Corregir método de pago</button>
+        ` : `
+          <label>Monto cobrado
+            <input name="totalCobrado" type="number" inputmode="decimal" min="0" max="1000000" step="0.01" value="${registered ? escapeHtml(String(appointment.montoCobrado)) : ""}" required>
+          </label>
+          <fieldset class="weekly-revenue-payment-field"><legend>Forma de pago</legend>
+            <label><input name="paymentMethod" type="radio" value="cash" ${appointment.paymentMethod === "cash" ? "checked" : ""} required><span>Efectivo</span></label>
+            <label><input name="paymentMethod" type="radio" value="transfer" ${appointment.paymentMethod === "transfer" ? "checked" : ""} required><span>Transferencia</span></label>
+            <label><input name="paymentMethod" type="radio" value="" ${appointment.paymentMethod == null ? "checked" : ""} required><span>Desconocido</span></label>
+          </fieldset>
+          <button type="submit" class="admin-button admin-button-dark">Guardar</button>
+        `}
         <button type="button" class="admin-button admin-button-light" data-weekly-cancel>Cancelar</button>
         <span class="weekly-revenue-row-status" role="status" aria-live="polite"></span>
       </form>
@@ -392,7 +409,18 @@ async function cargarIngresoSemanal({ silent = false, force = false } = {}) {
 async function manejarWeeklyRevenue(event) {
   const row = event.target.closest("[data-weekly-appointment]");
   if (!row) return;
-  if (event.target.closest("[data-weekly-edit]")) {
+  if (event.target.closest("[data-weekly-revise]")) {
+    const appointment = weeklyRevenueData?.citas?.find((item) => String(item.id) === String(row.dataset.weeklyAppointment));
+    if (appointment) abrirCorreccionMetodoPago({
+      id: appointment.id,
+      cliente: appointment.cliente,
+      totalCobrado: appointment.montoCobrado,
+      paymentMethod: appointment.paymentMethod,
+      activeSettlementId: appointment.activeSettlementId,
+      financialVersion: appointment.financialVersion,
+      source: "weekly"
+    });
+  } else if (event.target.closest("[data-weekly-edit]")) {
     row.querySelector("[data-weekly-form]")?.classList.remove("hidden");
     row.querySelector("[data-weekly-edit]").disabled = true;
     row.querySelector("input")?.focus();
@@ -547,7 +575,8 @@ function configurarWeeklyRevenue() {
   document.getElementById("weeklyRevenueSummaryTab")?.addEventListener("click", () => activarWeeklyRevenueTab("summary"));
   document.getElementById("weeklyRevenueGiftCardsTab")?.addEventListener("click", () => activarWeeklyRevenueTab("giftCards"));
   document.addEventListener("keydown", (event) => {
-    const nestedOpen = ["expenseWorkspace", "expenseConfirm", "expenseTicketViewer"].some((id) => !document.getElementById(id)?.classList.contains("hidden"));
+    const nestedOpen = ["expenseWorkspace", "expenseConfirm", "expenseTicketViewer", "agendaSettlementRevisionModal"]
+      .some((id) => !document.getElementById(id)?.classList.contains("hidden"));
     if (event.key === "Escape" && !nestedOpen && !modal?.classList.contains("hidden")) cerrarWeeklyRevenue();
   });
   document.getElementById("financePeriodForm")?.addEventListener("submit", consultarPeriodoFinanciero);
@@ -2325,6 +2354,10 @@ function mapearCitaApi(cita) {
     rewardConsumido: Boolean(cita.rewardConsumido),
     rewardGrupoId: cita.rewardGrupoId || "",
     rewardSourceIds: Array.isArray(cita.rewardSourceIds) ? cita.rewardSourceIds : [],
+    totalCobrado: Number.isFinite(cita.totalCobrado) ? cita.totalCobrado : null,
+    paymentMethod: normalizarMetodoPagoRevision(cita.paymentMethod) || null,
+    activeSettlementId: cita.activeSettlementId ? String(cita.activeSettlementId) : "",
+    financialVersion: Number.isInteger(cita.financialVersion) ? cita.financialVersion : 0,
     estado: cita.estado || "pendiente",
     createdAt: cita.createdAt || ""
   };
@@ -4054,6 +4087,7 @@ function renderizarDetalleCita(cita) {
       ${crearItemUbicacionDetalleAgenda(cita)}
       ${crearItemDetalleAgenda("Estado actual", AGENDA_ESTADOS[cita.estado] || cita.estado)}
       ${crearItemDetalleAgenda("Total cobrado", Number.isFinite(cita.totalCobrado) ? `$${cita.totalCobrado.toFixed(2)}` : "-")}
+      ${crearItemDetalleAgenda("Método de pago", etiquetaMetodoPagoRevision(cita.paymentMethod))}
       ${crearItemDetalleAgenda("Duración estimada", duracion)}
       ${crearItemDetalleAgenda("Traslado estimado", traslado)}
       ${crearItemDetalleAgenda("Fecha de creación", formatearFechaHoraAgenda(cita.createdAt))}
@@ -4081,6 +4115,12 @@ function renderizarDetalleCita(cita) {
   if (detailGuardarCalificacion) {
     detailGuardarCalificacion.disabled = cita.estado !== "completada";
   }
+  const canReviseSettlement = cita.estado === "completada"
+    && Boolean(cita.activeSettlementId)
+    && Number.isInteger(cita.financialVersion)
+    && Number.isFinite(cita.totalCobrado)
+    && Boolean(normalizarMetodoPagoRevision(cita.paymentMethod));
+  document.getElementById("btnDetailReviseSettlement")?.classList.toggle("hidden", !canReviseSettlement);
   document.getElementById("btnDetailReverseSettlement")?.classList.toggle("hidden", cita.estado !== "completada");
   const whatsappDetalleUrl = crearUrlWhatsAppDetalle(cita);
   const whatsappDetalleValido = esUrlWhatsAppValida(whatsappDetalleUrl);
@@ -4135,6 +4175,350 @@ function cerrarModalDetalle() {
   detalleEstadoActualizando = false;
   detailModal?.classList.add("hidden");
   document.body.classList.remove("agenda-modal-open");
+}
+
+function normalizarMetodoPagoRevision(value) {
+  return ["cash", "transfer"].includes(value) ? value : "";
+}
+
+function etiquetaMetodoPagoRevision(value) {
+  return value === "cash" ? "Efectivo" : value === "transfer" ? "Transferencia" : "Sin clasificar";
+}
+
+function crearClaveRevisionLiquidacion() {
+  const suffix = globalThis.crypto?.randomUUID?.().replaceAll("-", "")
+    || `${Date.now()}_${Math.random().toString(36).slice(2)}`;
+  return `revise_settlement_${suffix}`;
+}
+
+function leerIntentoRevisionLiquidacion() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SETTLEMENT_REVISION_STORAGE_KEY) || "null");
+    if (!saved || saved.expiresAt <= Date.now() || !saved.idempotencyKey || !saved.appointmentId) {
+      localStorage.removeItem(SETTLEMENT_REVISION_STORAGE_KEY);
+      return null;
+    }
+    return saved;
+  } catch {
+    localStorage.removeItem(SETTLEMENT_REVISION_STORAGE_KEY);
+    return null;
+  }
+}
+
+function guardarIntentoRevisionLiquidacion(intent) {
+  localStorage.setItem(SETTLEMENT_REVISION_STORAGE_KEY, JSON.stringify(intent));
+}
+
+function limpiarIntentoRevisionLiquidacion() {
+  localStorage.removeItem(SETTLEMENT_REVISION_STORAGE_KEY);
+}
+
+function mostrarEstadoRevisionLiquidacion(message = "", type = "") {
+  const status = document.getElementById("agendaSettlementRevisionStatus");
+  if (!status) return;
+  status.textContent = message;
+  status.classList.remove("is-error", "is-warning", "is-success");
+  if (type) status.classList.add(`is-${type}`);
+}
+
+function configurarControlesRevisionLiquidacion({ busy = false, uncertain = false } = {}) {
+  const form = document.getElementById("agendaSettlementRevisionForm");
+  const submit = document.getElementById("btnConfirmSettlementRevision");
+  const cancel = document.getElementById("btnCancelSettlementRevision");
+  const close = document.getElementById("btnCerrarSettlementRevisionModal");
+  form?.querySelectorAll("select, textarea, input[type=checkbox]").forEach((control) => {
+    control.disabled = busy || uncertain;
+  });
+  if (submit) {
+    submit.disabled = busy;
+    submit.textContent = uncertain ? "Verificar estado" : busy ? "Procesando…" : "Confirmar corrección";
+  }
+  if (cancel) cancel.disabled = busy || uncertain;
+  if (close) close.disabled = busy || uncertain;
+}
+
+function actualizarImpactoRevisionLiquidacion() {
+  if (!settlementRevisionContext) return;
+  const current = settlementRevisionContext.paymentMethod;
+  const next = document.getElementById("agendaSettlementRevisionNewMethod")?.value || "";
+  const amount = formatMonedaMXN(settlementRevisionContext.totalCobrado);
+  const oldLabel = document.getElementById("agendaSettlementRevisionOldImpactLabel");
+  const newLabel = document.getElementById("agendaSettlementRevisionNewImpactLabel");
+  const oldValue = document.getElementById("agendaSettlementRevisionOldImpact");
+  const newValue = document.getElementById("agendaSettlementRevisionNewImpact");
+  if (oldLabel) oldLabel.textContent = `${etiquetaMetodoPagoRevision(current)} (compensación)`;
+  if (newLabel) newLabel.textContent = `${etiquetaMetodoPagoRevision(next)} (ingreso correcto)`;
+  if (oldValue) oldValue.textContent = `−${amount}`;
+  if (newValue) newValue.textContent = `+${amount}`;
+}
+
+function sincronizarBloqueoModalAgenda() {
+  const open = [...document.querySelectorAll(".agenda-edit-modal, #weeklyRevenueModal")]
+    .some((modal) => !modal.classList.contains("hidden"));
+  document.body.classList.toggle("agenda-modal-open", open);
+}
+
+function cerrarCorreccionMetodoPago({ force = false } = {}) {
+  if (settlementRevisionSubmitting) return;
+  if (settlementRevisionUncertain && !force) {
+    mostrarEstadoRevisionLiquidacion("La operación tiene resultado incierto. Verifica su estado con la misma intención antes de cerrar.", "warning");
+    return;
+  }
+  const modal = document.getElementById("agendaSettlementRevisionModal");
+  const trigger = settlementRevisionContext?.trigger;
+  document.getElementById("agendaSettlementRevisionForm")?.reset();
+  modal?.classList.add("hidden");
+  modal?.setAttribute("aria-hidden", "true");
+  settlementRevisionContext = null;
+  settlementRevisionUncertain = false;
+  configurarControlesRevisionLiquidacion();
+  mostrarEstadoRevisionLiquidacion("");
+  sincronizarBloqueoModalAgenda();
+  if (trigger?.isConnected) trigger.focus?.();
+}
+
+async function finalizarRevisionLiquidacion() {
+  const context = settlementRevisionContext;
+  limpiarIntentoRevisionLiquidacion();
+  settlementRevisionUncertain = false;
+  invalidarResumenFinanciero();
+  weeklyRevenueData = null;
+  const refreshes = [cargarCitasAgenda(), cargarStatsAgenda()];
+  if (context?.source === "weekly") refreshes.push(cargarIngresoSemanal({ silent: true, force: true }));
+  await Promise.allSettled(refreshes);
+  calendarioAgendaVisual?.refetchEvents?.();
+  settlementRevisionSubmitting = false;
+  cerrarCorreccionMetodoPago({ force: true });
+  if (context?.source === "weekly") {
+    const status = document.getElementById("weeklyRevenueStatus");
+    if (status) status.textContent = "Método de pago corregido. El importe total no cambió.";
+  } else {
+    const updated = citasAgenda.find((item) => String(item.id) === String(context?.id));
+    if (updated && citaEnDetalleId) renderizarDetalleCita(updated);
+    mostrarFeedbackDetalle("Método de pago corregido; el total se conservó.");
+  }
+}
+
+async function verificarIntentoRevisionLiquidacion(intent) {
+  if (!intent) return "not_found";
+  settlementRevisionSubmitting = true;
+  configurarControlesRevisionLiquidacion({ busy: true, uncertain: true });
+  mostrarEstadoRevisionLiquidacion("Verificando el estado de la corrección…", "warning");
+  try {
+    const known = await agendaFetch(`/admin/finance/operations/revise_settlement/${encodeURIComponent(intent.idempotencyKey)}`, { cache: "no-store" });
+    if (known.status === "completed") {
+      await finalizarRevisionLiquidacion();
+      return "completed";
+    }
+    settlementRevisionSubmitting = false;
+    if (["processing", "pending", "commit_unknown"].includes(known.status)) {
+      settlementRevisionUncertain = true;
+      configurarControlesRevisionLiquidacion({ uncertain: true });
+      mostrarEstadoRevisionLiquidacion("La corrección sigue pendiente o su resultado es incierto. No generes otra operación; vuelve a verificar con este botón.", "warning");
+      return known.status;
+    }
+    if (known.status === "failed") {
+      limpiarIntentoRevisionLiquidacion();
+      settlementRevisionUncertain = false;
+      configurarControlesRevisionLiquidacion();
+      mostrarEstadoRevisionLiquidacion("El intento anterior falló de forma concluyente. Revisa los datos antes de intentar de nuevo.", "error");
+      return "failed";
+    }
+    settlementRevisionUncertain = false;
+    configurarControlesRevisionLiquidacion();
+    mostrarEstadoRevisionLiquidacion("");
+    return "not_found";
+  } catch (error) {
+    settlementRevisionSubmitting = false;
+    settlementRevisionUncertain = true;
+    configurarControlesRevisionLiquidacion({ uncertain: true });
+    mostrarEstadoRevisionLiquidacion(error.message || "No se pudo verificar la corrección. Conserva esta intención y vuelve a intentar.", "warning");
+    return "unknown";
+  }
+}
+
+async function abrirCorreccionMetodoPago(cita = {}) {
+  const paymentMethod = normalizarMetodoPagoRevision(cita.paymentMethod);
+  const amount = Number(cita.totalCobrado);
+  const valid = cita.id && cita.activeSettlementId && Number.isInteger(cita.financialVersion)
+    && Number.isFinite(amount) && paymentMethod;
+  if (!valid) {
+    const message = "Esta cita no tiene una liquidación simple activa que pueda corregirse desde este flujo.";
+    if (cita.source === "weekly") {
+      const status = document.getElementById("weeklyRevenueStatus");
+      if (status) status.textContent = message;
+    } else mostrarFeedbackDetalle(message);
+    return;
+  }
+
+  const savedIntent = leerIntentoRevisionLiquidacion();
+  if (savedIntent && String(savedIntent.appointmentId) !== String(cita.id)) {
+    const message = "Existe una corrección financiera pendiente para otra cita. Verifica primero esa operación para no perder su trazabilidad.";
+    if (cita.source === "weekly") {
+      const status = document.getElementById("weeklyRevenueStatus");
+      if (status) status.textContent = message;
+    } else mostrarFeedbackDetalle(message);
+    return;
+  }
+
+  const opposite = paymentMethod === "cash" ? "transfer" : "cash";
+  settlementRevisionContext = {
+    id: String(cita.id),
+    cliente: cita.cliente || "Cliente",
+    totalCobrado: amount,
+    paymentMethod,
+    activeSettlementId: String(cita.activeSettlementId),
+    financialVersion: cita.financialVersion,
+    source: cita.source === "weekly" ? "weekly" : "detail",
+    trigger: document.activeElement
+  };
+  settlementRevisionSubmitting = false;
+  settlementRevisionUncertain = false;
+
+  const modal = document.getElementById("agendaSettlementRevisionModal");
+  const client = document.getElementById("agendaSettlementRevisionClient");
+  const amountInput = document.getElementById("agendaSettlementRevisionAmount");
+  const current = document.getElementById("agendaSettlementRevisionCurrentMethod");
+  const next = document.getElementById("agendaSettlementRevisionNewMethod");
+  const reason = document.getElementById("agendaSettlementRevisionReason");
+  const confirm = document.getElementById("agendaSettlementRevisionConfirm");
+  if (!modal || !next || !reason || !confirm) return;
+  if (client) client.value = settlementRevisionContext.cliente;
+  if (amountInput) amountInput.value = amount.toFixed(2);
+  if (current) current.value = etiquetaMetodoPagoRevision(paymentMethod);
+  next.innerHTML = `<option value="${opposite}">${etiquetaMetodoPagoRevision(opposite)}</option>`;
+  reason.value = "";
+  confirm.checked = false;
+  configurarControlesRevisionLiquidacion();
+  mostrarEstadoRevisionLiquidacion("");
+  actualizarImpactoRevisionLiquidacion();
+  modal.classList.remove("hidden");
+  modal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("agenda-modal-open");
+
+  const saved = savedIntent;
+  if (saved && String(saved.appointmentId) === settlementRevisionContext.id) {
+    if (saved.newPaymentMethod === opposite) next.value = saved.newPaymentMethod;
+    settlementRevisionUncertain = true;
+    configurarControlesRevisionLiquidacion({ uncertain: true });
+    verificarIntentoRevisionLiquidacion(saved);
+  } else {
+    reason.focus();
+  }
+}
+
+async function enviarRevisionLiquidacion(event) {
+  event.preventDefault();
+  if (!settlementRevisionContext || settlementRevisionSubmitting) return;
+  const saved = leerIntentoRevisionLiquidacion();
+  if (settlementRevisionUncertain && saved) {
+    await verificarIntentoRevisionLiquidacion(saved);
+    return;
+  }
+
+  const form = event.currentTarget;
+  const nextMethod = normalizarMetodoPagoRevision(document.getElementById("agendaSettlementRevisionNewMethod")?.value);
+  const reason = String(document.getElementById("agendaSettlementRevisionReason")?.value || "").trim();
+  const explicitlyConfirmed = document.getElementById("agendaSettlementRevisionConfirm")?.checked === true;
+  if (!form.checkValidity()) {
+    form.reportValidity();
+    return;
+  }
+  if (reason.length < 3 || reason.length > 300) {
+    mostrarEstadoRevisionLiquidacion("Escribe un motivo de 3 a 300 caracteres.", "error");
+    return;
+  }
+  if (!nextMethod || nextMethod === settlementRevisionContext.paymentMethod) {
+    mostrarEstadoRevisionLiquidacion("El nuevo método debe ser diferente y sólo puede ser efectivo o transferencia.", "error");
+    return;
+  }
+  if (!explicitlyConfirmed) {
+    mostrarEstadoRevisionLiquidacion("Confirma que verificaste el comprobante antes de continuar.", "error");
+    return;
+  }
+
+  const amountLabel = formatMonedaMXN(settlementRevisionContext.totalCobrado);
+  const confirmed = window.confirm(
+    `Se reclasificará ${amountLabel} de ${etiquetaMetodoPagoRevision(settlementRevisionContext.paymentMethod)} a ${etiquetaMetodoPagoRevision(nextMethod)}. El total de la venta no cambiará. ¿Autorizar la corrección?`
+  );
+  if (!confirmed) return;
+
+  const intent = {
+    appointmentId: settlementRevisionContext.id,
+    expectedFinancialVersion: settlementRevisionContext.financialVersion,
+    newPaymentMethod: nextMethod,
+    idempotencyKey: crearClaveRevisionLiquidacion(),
+    expiresAt: Date.now() + SETTLEMENT_REVISION_TTL_MS
+  };
+  guardarIntentoRevisionLiquidacion(intent);
+  settlementRevisionSubmitting = true;
+  configurarControlesRevisionLiquidacion({ busy: true });
+  mostrarEstadoRevisionLiquidacion("Verificando y aplicando la corrección de forma atómica…", "warning");
+
+  try {
+    const known = await agendaFetch(`/admin/finance/operations/revise_settlement/${encodeURIComponent(intent.idempotencyKey)}`, { cache: "no-store" });
+    if (known.status === "completed") {
+      await finalizarRevisionLiquidacion();
+      return;
+    }
+    if (["processing", "pending", "commit_unknown"].includes(known.status)) {
+      settlementRevisionSubmitting = false;
+      settlementRevisionUncertain = true;
+      configurarControlesRevisionLiquidacion({ uncertain: true });
+      mostrarEstadoRevisionLiquidacion("Ya existe una corrección pendiente o incierta con esta clave. No generes otra; verifica su estado.", "warning");
+      return;
+    }
+    if (known.status === "failed") {
+      limpiarIntentoRevisionLiquidacion();
+      throw Object.assign(new Error("El intento anterior falló de forma concluyente."), { status: 400 });
+    }
+
+    const result = await agendaFetch(`/admin/finance/appointments/${encodeURIComponent(settlementRevisionContext.id)}/settlement-revision`, {
+      method: "POST",
+      headers: { "Idempotency-Key": intent.idempotencyKey },
+      body: JSON.stringify({
+        newPaymentMethod: nextMethod,
+        reason,
+        expectedFinancialVersion: settlementRevisionContext.financialVersion
+      })
+    });
+    if (["pending", "processing", "commit_unknown"].includes(result.status)) {
+      settlementRevisionSubmitting = false;
+      settlementRevisionUncertain = true;
+      configurarControlesRevisionLiquidacion({ uncertain: true });
+      mostrarEstadoRevisionLiquidacion("El resultado es pendiente o incierto. No generes otra operación; verifica con la misma clave.", "warning");
+      return;
+    }
+    await finalizarRevisionLiquidacion();
+  } catch (error) {
+    settlementRevisionSubmitting = false;
+    const conflict = ["APPOINTMENT_VERSION_CONFLICT", "SETTLEMENT_NOT_ACTIVE", "APPOINTMENT_NOT_COMPLETED"].includes(error?.code);
+    const uncertain = !error?.status || error.status >= 500 || error.status === 429;
+    if (uncertain) {
+      settlementRevisionUncertain = true;
+      configurarControlesRevisionLiquidacion({ uncertain: true });
+      mostrarEstadoRevisionLiquidacion("No fue posible confirmar el resultado. Conservamos la misma intención; verifica antes de volver a operar.", "warning");
+      return;
+    }
+    limpiarIntentoRevisionLiquidacion();
+    settlementRevisionUncertain = false;
+    configurarControlesRevisionLiquidacion();
+    if (conflict) {
+      weeklyRevenueData = null;
+      await Promise.allSettled([
+        cargarCitasAgenda(),
+        cargarStatsAgenda(),
+        settlementRevisionContext.source === "weekly" ? cargarIngresoSemanal({ silent: true, force: true }) : Promise.resolve()
+      ]);
+      mostrarEstadoRevisionLiquidacion("La cita cambió antes de confirmar. Cierra esta ventana y vuelve a abrirla para usar la versión vigente.", "error");
+      return;
+    }
+    if (error?.code === "CLOSED_FINANCIAL_PERIOD") {
+      mostrarEstadoRevisionLiquidacion("Periodo financiero cerrado: por seguridad, esta versión sólo permite corregir citas de la semana en curso.", "error");
+      return;
+    }
+    mostrarEstadoRevisionLiquidacion(error.message || "No se pudo corregir el método de pago.", "error");
+  }
 }
 
 function mostrarFeedbackDetalle(mensaje) {
@@ -5297,7 +5681,18 @@ async function configurarAgenda() {
     else if (event.target.closest?.("[data-behavior-cancel]")) manejarClickComportamiento(event);
   });
   elementos.detailEditar?.addEventListener("click", editarDesdeDetalle);
+  document.getElementById("btnDetailReviseSettlement")?.addEventListener("click", () => {
+    const cita = obtenerCitaDetalleActual();
+    if (cita) abrirCorreccionMetodoPago({ ...cita, source: "detail" });
+  });
   document.getElementById("btnDetailReverseSettlement")?.addEventListener("click", reversarLiquidacionDesdeDetalle);
+  document.getElementById("agendaSettlementRevisionForm")?.addEventListener("submit", enviarRevisionLiquidacion);
+  document.getElementById("agendaSettlementRevisionNewMethod")?.addEventListener("change", actualizarImpactoRevisionLiquidacion);
+  document.getElementById("btnCerrarSettlementRevisionModal")?.addEventListener("click", () => cerrarCorreccionMetodoPago());
+  document.getElementById("btnCancelSettlementRevision")?.addEventListener("click", () => cerrarCorreccionMetodoPago());
+  document.getElementById("agendaSettlementRevisionModal")?.addEventListener("click", (event) => {
+    if (event.target.id === "agendaSettlementRevisionModal") cerrarCorreccionMetodoPago();
+  });
   elementos.detailCopiarResumen?.addEventListener("click", () => {
     const cita = obtenerCitaDetalleActual();
     copiarTextoAgenda(construirResumenCita(cita), "Resumen");
@@ -5341,6 +5736,12 @@ async function configurarAgenda() {
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    const revisionModal = document.getElementById("agendaSettlementRevisionModal");
+    if (revisionModal && !revisionModal.classList.contains("hidden")) {
+      event.preventDefault();
+      cerrarCorreccionMetodoPago();
+      return;
+    }
     if (citaPendienteCompletar) cerrarModalCompletarCita();
     if (citaEnDetalleId) cerrarModalDetalle();
   });

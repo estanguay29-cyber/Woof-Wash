@@ -10827,3 +10827,137 @@ body {
   .finance-tabs button { min-width: 0; padding-inline: 8px; }
   .expense-row-heading { align-items: flex-start; flex-direction: column; }
 }
+
+/* Authorized cash/transfer settlement correction (admin only). */
+.weekly-revenue-edit.is-protected {
+  align-items: center;
+}
+
+.weekly-revenue-protected-copy {
+  display: grid;
+  flex: 1 1 280px;
+  gap: 4px;
+  color: #475569;
+}
+
+.weekly-revenue-protected-copy strong {
+  color: #0b2a6b;
+}
+
+.agenda-settlement-revision-modal {
+  z-index: 10070;
+  align-items: center;
+  justify-content: center;
+  overflow-y: auto;
+  background: rgba(11, 42, 107, 0.62);
+}
+
+.agenda-settlement-revision-panel {
+  width: min(100%, 680px);
+  max-height: calc(100dvh - 36px);
+}
+
+.agenda-settlement-revision-help {
+  margin: -6px 0 18px;
+  color: #475569;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+.agenda-settlement-revision-form input[readonly] {
+  color: #334155;
+  background: #f1f5f9;
+  cursor: default;
+}
+
+.agenda-settlement-impact {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid rgba(11, 42, 107, 0.12);
+  border-radius: 18px;
+  background: #f8fafc;
+}
+
+.agenda-settlement-impact h3 {
+  margin-top: 4px;
+  color: #0b2a6b;
+  font-size: 1rem;
+  font-weight: 900;
+}
+
+.agenda-settlement-impact dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.agenda-settlement-impact dl > div {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #fff;
+}
+
+.agenda-settlement-impact dt {
+  color: #64748b;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.agenda-settlement-impact dd {
+  margin: 0;
+  color: #0b2a6b;
+  font-size: 1.05rem;
+  font-weight: 950;
+}
+
+.agenda-settlement-impact p {
+  margin: 0;
+  color: #475569;
+  font-size: 0.88rem;
+  font-weight: 750;
+}
+
+.agenda-form .agenda-settlement-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid rgba(140, 198, 63, 0.42);
+  border-radius: 16px;
+  background: rgba(140, 198, 63, 0.09);
+  color: #334155;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.agenda-form .agenda-settlement-confirm input {
+  width: 20px;
+  min-width: 20px;
+  height: 20px;
+  min-height: 20px;
+  margin-top: 1px;
+  accent-color: #0b2a6b;
+}
+
+.agenda-settlement-revision-status {
+  min-height: 24px;
+  margin: 0;
+  color: #475569;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.agenda-settlement-revision-status.is-error { color: #b42318; }
+.agenda-settlement-revision-status.is-warning { color: #92400e; }
+.agenda-settlement-revision-status.is-success { color: #166534; }
+
+@media (max-width: 640px) {
+  .agenda-settlement-revision-modal { align-items: flex-end; padding: 8px; }
+  .agenda-settlement-revision-panel { max-height: calc(100dvh - 16px); padding: 18px; border-radius: 22px; }
+  .agenda-settlement-impact dl { grid-template-columns: 1fr; }
+  .agenda-settlement-revision-form .agenda-edit-actions { display: grid; grid-template-columns: 1fr; }
+  .agenda-settlement-revision-form .agenda-edit-actions .admin-button { width: 100%; min-height: 46px; }
+}

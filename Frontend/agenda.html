@@ -7,7 +7,7 @@
   <link rel="apple-touch-icon" href="/img/favicon.png">
   <title>Panel de agenda - Woof & Wash</title>
   <link rel="stylesheet" href="tailwind.css">
-  <link rel="stylesheet" href="styles.css?v=20261126-customer-classification-v1">
+  <link rel="stylesheet" href="styles.css?v=20261127-settlement-revision-v2">
   <link rel="stylesheet" href="shared/appointments-calendar.css">
 </head>
 <body class="admin-page agenda-page" data-admin-page="agenda">
@@ -471,6 +471,7 @@
 
       <div class="agenda-detail-actions">
         <button id="btnDetailEditar" type="button" class="admin-button admin-button-dark">Editar cita</button>
+        <button id="btnDetailReviseSettlement" type="button" class="admin-button admin-button-light hidden">Corregir método de pago</button>
         <button id="btnDetailReverseSettlement" type="button" class="admin-button admin-button-light hidden">Reversar liquidación</button>
         <a id="btnDetailWhatsApp" class="admin-button admin-button-light agenda-whatsapp-btn">WhatsApp</a>
         <button id="btnDetailCopiarTelefono" type="button" class="admin-button admin-button-light">Copiar teléfono</button>
@@ -479,6 +480,77 @@
         <button id="btnDetailCopiarResumen" type="button" class="admin-button admin-button-light">Copiar resumen</button>
         <button id="btnCerrarDetailModalFooter" type="button" class="admin-button admin-button-light">Cerrar</button>
       </div>
+    </div>
+  </div>
+
+  <div id="agendaSettlementRevisionModal" class="agenda-edit-modal agenda-settlement-revision-modal hidden" aria-hidden="true">
+    <div class="agenda-edit-panel agenda-settlement-revision-panel" role="dialog" aria-modal="true" aria-labelledby="agendaSettlementRevisionTitle" aria-describedby="agendaSettlementRevisionHelp">
+      <div class="agenda-edit-header">
+        <div>
+          <p class="admin-kicker">Corrección financiera autorizada</p>
+          <h2 id="agendaSettlementRevisionTitle">Corregir método de pago</h2>
+        </div>
+        <button id="btnCerrarSettlementRevisionModal" type="button" class="agenda-icon-button" aria-label="Cerrar corrección">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+          </svg>
+        </button>
+      </div>
+
+      <p id="agendaSettlementRevisionHelp" class="agenda-settlement-revision-help">
+        Esta operación reclasifica el cobro y conserva la cita completada, el importe y el historial financiero.
+      </p>
+
+      <form id="agendaSettlementRevisionForm" class="agenda-form agenda-settlement-revision-form" novalidate>
+        <label>
+          Cliente
+          <input id="agendaSettlementRevisionClient" type="text" readonly aria-readonly="true">
+        </label>
+        <label>
+          Importe original (no editable)
+          <span class="agenda-money-input">
+            <span class="agenda-money-prefix" aria-hidden="true">$</span>
+            <input id="agendaSettlementRevisionAmount" type="text" readonly aria-readonly="true">
+          </span>
+        </label>
+        <label>
+          Método actual
+          <input id="agendaSettlementRevisionCurrentMethod" type="text" readonly aria-readonly="true">
+        </label>
+        <label>
+          Nuevo método
+          <select id="agendaSettlementRevisionNewMethod" name="newPaymentMethod" required>
+            <option value="">Selecciona un método</option>
+          </select>
+        </label>
+        <label class="agenda-field-full">
+          Motivo de la corrección
+          <textarea id="agendaSettlementRevisionReason" name="reason" rows="3" minlength="3" maxlength="300" required placeholder="Explica por qué el método registrado no corresponde al pago real"></textarea>
+        </label>
+
+        <section class="agenda-settlement-impact agenda-field-full" aria-labelledby="agendaSettlementImpactTitle">
+          <div>
+            <p class="admin-kicker">Impacto contable</p>
+            <h3 id="agendaSettlementImpactTitle">El total de la venta no cambia</h3>
+          </div>
+          <dl>
+            <div><dt id="agendaSettlementRevisionOldImpactLabel">Método anterior</dt><dd id="agendaSettlementRevisionOldImpact">-$0.00</dd></div>
+            <div><dt id="agendaSettlementRevisionNewImpactLabel">Método correcto</dt><dd id="agendaSettlementRevisionNewImpact">+$0.00</dd></div>
+          </dl>
+          <p>No se registra una devolución física ni una nueva venta.</p>
+        </section>
+
+        <label class="agenda-settlement-confirm agenda-field-full">
+          <input id="agendaSettlementRevisionConfirm" type="checkbox" required>
+          <span>Confirmo que verifiqué el comprobante y autorizo reclasificar este cobro sin cambiar su importe.</span>
+        </label>
+
+        <p id="agendaSettlementRevisionStatus" class="agenda-settlement-revision-status agenda-field-full" role="status" aria-live="polite"></p>
+        <div class="agenda-edit-actions agenda-field-full">
+          <button id="btnConfirmSettlementRevision" type="submit" class="admin-button admin-button-dark">Confirmar corrección</button>
+          <button id="btnCancelSettlementRevision" type="button" class="admin-button admin-button-light">Cancelar</button>
+        </div>
+      </form>
     </div>
   </div>
 
@@ -774,6 +846,6 @@
   <script src="shared/admin-expenses.js?v=20260826-expense-create-cors-v1"></script>
   <script src="shared/admin-finance-summary.js?v=20261014-unlimited-finance-range-v1"></script>
   <script src="shared/admin-gift-cards.js?v=20261117-financial-admin-v1"></script>
-  <script src="agenda.js?v=20261126-customer-classification-v1"></script>
+  <script src="agenda.js?v=20261127-settlement-revision-v2"></script>
 </body>
 </html>

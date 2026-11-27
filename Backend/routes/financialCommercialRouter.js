@@ -155,6 +155,18 @@ function createFinancialCommercialRouter({ service, auth, requireAdmin, writeLim
     }
   });
 
+  router.post("/appointments/:id/settlement-revision", auth, requireAdmin, writeLimiter, async (req, res) => {
+    try {
+      return responseFor(await service.reviseSettlement({
+        actorUserId: req.admin._id, idempotencyKey: idempotencyKey(req), appointmentId: req.params.id,
+        newPaymentMethod: req.body?.newPaymentMethod, reason: req.body?.reason,
+        expectedFinancialVersion: req.body?.expectedFinancialVersion
+      }), res);
+    } catch (error) {
+      return safeError(error, res);
+    }
+  });
+
   router.post("/appointments/:id/settlement-reversal", auth, requireAdmin, writeLimiter, async (req, res) => {
     try { return responseFor(await service.reverseSettlement({ actorUserId: req.admin._id, idempotencyKey: idempotencyKey(req), appointmentId: req.params.id, effectiveDate: req.body?.effectiveDate, reason: req.body?.reason }), res); }
     catch (error) { return safeError(error, res); }
