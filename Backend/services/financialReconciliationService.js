@@ -185,8 +185,11 @@ function reconcileFinancialPeriod({
   const totalCashReceivedCents = ledger.totalCashReceivedCents + legacyCashCents;
   const totalTransferReceivedCents = ledger.totalTransferReceivedCents + legacyTransferCents;
   const totalNewMoneyReceivedCents = totalCashReceivedCents + totalTransferReceivedCents;
+  const operationalCashReceivedCents = serviceTotals.cashAllocatedCents + ledger.giftCardSaleCashCents;
+  const operationalTransferReceivedCents = serviceTotals.transferAllocatedCents + ledger.giftCardSaleTransferCents;
+  const operationalNewMoneyReceivedCents = operationalCashReceivedCents + operationalTransferReceivedCents;
   const expenseSummary = summarizeExpenses(expenses, receiptRange);
-  const netCashCents = totalCashReceivedCents
+  const netCashCents = operationalCashReceivedCents
     - ledger.giftCardRefundCashDisbursedCents - expenseSummary.expenseCents;
   const expectedCashCents = OPENING_FUND_CENTS + netCashCents;
   const giftCardBalances = summarizeBalances(giftCards, { asOf });
@@ -209,6 +212,21 @@ function reconcileFinancialPeriod({
       netCashFlowCents: totalCashReceivedCents - ledger.giftCardRefundCashDisbursedCents,
       netTransferFlowCents: totalTransferReceivedCents - ledger.giftCardRefundTransferDisbursedCents,
       totalNetMoneyFlowCents: totalNewMoneyReceivedCents
+        - ledger.giftCardRefundCashDisbursedCents - ledger.giftCardRefundTransferDisbursedCents
+    }),
+    operationalReceipts: Object.freeze({
+      serviceCashCents: serviceTotals.cashAllocatedCents,
+      serviceTransferCents: serviceTotals.transferAllocatedCents,
+      giftCardSaleCashCents: ledger.giftCardSaleCashCents,
+      giftCardSaleTransferCents: ledger.giftCardSaleTransferCents,
+      giftCardRefundCashDisbursedCents: ledger.giftCardRefundCashDisbursedCents,
+      giftCardRefundTransferDisbursedCents: ledger.giftCardRefundTransferDisbursedCents,
+      totalCashReceivedCents: operationalCashReceivedCents,
+      totalTransferReceivedCents: operationalTransferReceivedCents,
+      totalNewMoneyReceivedCents: operationalNewMoneyReceivedCents,
+      netCashFlowCents: operationalCashReceivedCents - ledger.giftCardRefundCashDisbursedCents,
+      netTransferFlowCents: operationalTransferReceivedCents - ledger.giftCardRefundTransferDisbursedCents,
+      totalNetMoneyFlowCents: operationalNewMoneyReceivedCents
         - ledger.giftCardRefundCashDisbursedCents - ledger.giftCardRefundTransferDisbursedCents
     }),
     cash: Object.freeze({

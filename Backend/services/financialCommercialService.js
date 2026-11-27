@@ -304,6 +304,11 @@ function createFinancialCommercialService({
       const movementIds = [];
       const entryIds = [];
       const today = GiftCard.civilDateInMexico(clock.now());
+      const weekStart = weekStartForCivilDate(today);
+      if (!FinancialEntry.validCivilDate(appointment.fecha)
+          || appointment.fecha < weekStart || appointment.fecha > today) {
+        fail(409, "CLOSED_FINANCIAL_PERIOD", "Solo pueden liquidarse citas de la semana financiera en curso");
+      }
       if (card) {
         const updatedCard = await models.GiftCard.findOneAndUpdate({
           _id: card._id, type: "amount", status: "active", version: card.version,
@@ -330,7 +335,7 @@ function createFinancialCommercialService({
         entryIds.push(entryId);
         await models.FinancialEntry.create([{
           _id: entryId, kind: `service_${method}_receipt`, direction: "credit", amountCents: amount,
-          effectiveDate: today, appointmentId: appointmentObjectId, settlementId,
+          effectiveDate: appointment.fecha, appointmentId: appointmentObjectId, settlementId,
           operationId, actorUserId: actor, reason: "Cobro de liquidacion de cita"
         }], { session });
       }

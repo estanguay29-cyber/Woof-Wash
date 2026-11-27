@@ -18,21 +18,22 @@ function money(cents) {
 }
 
 function totalsFrom(reconciliation) {
+  const receipts = reconciliation.operationalReceipts || reconciliation.receipts;
   return {
     openingFund: money(reconciliation.cash.openingFundCents),
     serviceRevenue: money(reconciliation.service.serviceValueCents),
     serviceValue: money(reconciliation.service.serviceValueCents),
-    cashRevenue: money(reconciliation.receipts.totalCashReceivedCents),
-    transferRevenue: money(reconciliation.receipts.totalTransferReceivedCents),
+    cashRevenue: money(receipts.totalCashReceivedCents),
+    transferRevenue: money(receipts.totalTransferReceivedCents),
     unclassifiedRevenue: money(reconciliation.service.legacyUnclassifiedCents),
-    totalNewMoneyReceived: money(reconciliation.receipts.totalNewMoneyReceivedCents),
+    totalNewMoneyReceived: money(receipts.totalNewMoneyReceivedCents),
     serviceCashReceived: money(reconciliation.receipts.serviceCashCents),
     serviceTransferReceived: money(reconciliation.receipts.serviceTransferCents),
-    giftCardSalesCash: money(reconciliation.receipts.giftCardSaleCashCents),
-    giftCardSalesTransfer: money(reconciliation.receipts.giftCardSaleTransferCents),
+    giftCardSalesCash: money(receipts.giftCardSaleCashCents),
+    giftCardSalesTransfer: money(receipts.giftCardSaleTransferCents),
     giftCardApplied: money(reconciliation.service.giftCardAppliedCents),
-    refundCashDisbursed: money(reconciliation.receipts.giftCardRefundCashDisbursedCents),
-    refundTransferDisbursed: money(reconciliation.receipts.giftCardRefundTransferDisbursedCents),
+    refundCashDisbursed: money(receipts.giftCardRefundCashDisbursedCents),
+    refundTransferDisbursed: money(receipts.giftCardRefundTransferDisbursedCents),
     netCashFlow: money(reconciliation.receipts.netCashFlowCents),
     netTransferFlow: money(reconciliation.receipts.netTransferFlowCents),
     expenses: money(reconciliation.cash.expenseCents),
@@ -94,7 +95,7 @@ function createFinancialAdminSummaryService({ models = defaultModels(), today } 
           refundTransferDisbursed: totals.refundTransferDisbursed,
           totalNewMoneyReceived: totals.totalNewMoneyReceived,
           expensesTotal: totals.expenses,
-          cashMovement: totals.netCashFlow - totals.expenses
+          cashMovement: totals.cashRevenue - totals.refundCashDisbursed - totals.expenses
         });
       }
       return {
