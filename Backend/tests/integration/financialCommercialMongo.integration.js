@@ -178,24 +178,27 @@ test("una cita histórica sin financialVersion se liquida sin falso conflicto", 
   assert.equal(await models.AppointmentPaymentSettlement.countDocuments({ appointmentId }), 1);
 });
 
-test("liquidación inicial usa fecha de servicio abierta y bloquea periodos cerrados", async () => {
-  const openAppointment = await createAppointment({ fecha: "2026-11-16", hora: "15:00" });
-  await service.settleAppointment({
-    actorUserId: ADMIN, idempotencyKey: nextKey("open_service_date"), appointmentId: openAppointment._id,
-    serviceValueCents: 70000, allocations: { cashCents: 70000 }
-  });
-  const entry = await models.FinancialEntry.findOne({ appointmentId: openAppointment._id }).lean();
-  assert.equal(entry.effectiveDate, "2026-11-16");
-
-  const closedAppointment = await createAppointment({ fecha: "2026-11-15", hora: "16:00" });
-  await assert.rejects(service.settleAppointment({
-    actorUserId: ADMIN, idempotencyKey: nextKey("closed_service_date"), appointmentId: closedAppointment._id,
+test("liquidación inicial atrasada conserva fecha de servicio e idempotencia", async () => {
+  const appointment = await createAppointment({ fecha: "2026-11-15", hora: "16:00" });
+  const input = {
+    actorUserId: ADMIN, idempotencyKey: nextKey("late_service_date"), appointmentId: appointment._id,
     serviceValueCents: 80000, allocations: { transferCents: 80000 }
-  }), (error) => error.code === "CLOSED_FINANCIAL_PERIOD");
-  const stored = await models.Appointment.findById(closedAppointment._id).lean();
-  assert.deepEqual([stored.estado, stored.activeSettlementId, stored.financialVersion], ["confirmada", null, 0]);
-  assert.equal(await models.FinancialEntry.countDocuments({ appointmentId: closedAppointment._id }), 0);
-  assert.equal(await models.AppointmentPaymentSettlement.countDocuments({ appointmentId: closedAppointment._id }), 0);
+  };
+  const first = await service.settleAppointment(input);
+  const replay = await service.settleAppointment(input);
+  const [entry, stored] = await Promise.all([
+    models.FinancialEntry.findOne({ appointmentId: appointment._id }).lean(),
+    models.Appointment.findById(appointment._id).lean()
+  ]);
+  assert.equal(entry.effectiveDate, "2026-11-15");
+  assert.equal(entry.createdAt instanceof Date, true);
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(
+    [stored.estado, stored.paymentMethod, stored.financialVersion, String(stored.activeSettlementId)],
+    ["completada", "transfer", 1, first.settlement.id]
+  );
+  assert.equal(await models.FinancialEntry.countDocuments({ appointmentId: appointment._id }), 1);
+  assert.equal(await models.AppointmentPaymentSettlement.countDocuments({ appointmentId: appointment._id }), 1);
 });
 
 test("saldo insuficiente, vencimiento y recompensa incompatible revierten toda escritura", async () => {

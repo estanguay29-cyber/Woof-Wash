@@ -555,23 +555,42 @@ test("resumen semanal conserva ventas y mueve 500 exactos de efectivo a transfer
   assert.equal(after.metrics.reconciliationConsistent, true);
 });
 
-test("periodos anteriores a la semana actual quedan bloqueados y sin movimientos", async () => {
+test("periodos anteriores admiten corrección auditable sin duplicar ingresos", async () => {
   now = new Date("2026-11-10T18:00:00.000Z");
-  const { appointment, result } = await settle("cash", 65000, { fecha: "2026-11-10" });
+  const { appointment } = await settle("cash", 65000, { fecha: "2026-11-10" });
   now = CORRECTION_DAY;
-  await assert.rejects(
-    revise(appointment._id, "transfer", 1),
-    (error) => error.code === "CLOSED_FINANCIAL_PERIOD"
-  );
-  const stored = await models.Appointment.findById(appointment._id).lean();
+  const correction = await revise(appointment._id, "transfer", 1);
+  const [stored, settlements, entries] = await Promise.all([
+    models.Appointment.findById(appointment._id).lean(),
+    models.AppointmentPaymentSettlement.find({ appointmentId: appointment._id }).sort({ revision: 1 }).lean(),
+    models.FinancialEntry.find({ appointmentId: appointment._id }).sort({ createdAt: 1, _id: 1 }).lean()
+  ]);
   assert.deepEqual(
     [stored.fecha, stored.estado, stored.totalCobrado, stored.paymentMethod,
       stored.financialVersion, String(stored.activeSettlementId)],
-    ["2026-11-10", "completada", 650, "cash", 1, result.settlement.id]
+    ["2026-11-10", "completada", 650, "transfer", 2, correction.settlement.id]
   );
-  assert.deepEqual(await Promise.all([
-    models.AppointmentPaymentSettlement.countDocuments({ appointmentId: appointment._id }),
-    models.FinancialEntry.countDocuments({ appointmentId: appointment._id }),
-    models.FinancialEntry.countDocuments({ appointmentId: appointment._id, kind: "receipt_reversal" })
-  ]), [1, 1, 0]);
+  assert.deepEqual(settlements.map((item) => [item.revision, item.classification, item.status]), [
+    [1, "cash", "superseded"], [2, "transfer", "active"]
+  ]);
+  assert.deepEqual(entries.map((entry) => [entry.kind, entry.effectiveDate]), [
+    ["service_cash_receipt", "2026-11-10"],
+    ["receipt_reversal", "2026-11-18"],
+    ["service_transfer_receipt", "2026-11-18"]
+  ]);
+  const summaryService = createFinancialAdminSummaryService({ models, today: "2026-11-18" });
+  const serviceWeek = await summaryService.get({ from: "2026-11-10", to: "2026-11-10" });
+  const correctionDay = await summaryService.get({ from: "2026-11-18", to: "2026-11-18" });
+  assert.deepEqual(
+    [serviceWeek.totals.serviceRevenue, serviceWeek.totals.cashRevenue, serviceWeek.totals.transferRevenue],
+    [650, 0, 650]
+  );
+  assert.deepEqual(
+    [correctionDay.totals.cashRevenue, correctionDay.totals.transferRevenue,
+      correctionDay.totals.serviceCashReceived, correctionDay.totals.serviceTransferReceived],
+    [0, 0, -650, 650]
+  );
+  assert.equal(await models.AppointmentPaymentSettlement.countDocuments({
+    appointmentId: appointment._id, status: "active"
+  }), 1);
 });

@@ -304,10 +304,8 @@ function createFinancialCommercialService({
       const movementIds = [];
       const entryIds = [];
       const today = GiftCard.civilDateInMexico(clock.now());
-      const weekStart = weekStartForCivilDate(today);
-      if (!FinancialEntry.validCivilDate(appointment.fecha)
-          || appointment.fecha < weekStart || appointment.fecha > today) {
-        fail(409, "CLOSED_FINANCIAL_PERIOD", "Solo pueden liquidarse citas de la semana financiera en curso");
+      if (!FinancialEntry.validCivilDate(appointment.fecha) || appointment.fecha > today) {
+        fail(409, "INVALID_APPOINTMENT_DATE", "La fecha de la cita no es valida para liquidacion");
       }
       if (card) {
         const updatedCard = await models.GiftCard.findOneAndUpdate({
@@ -364,14 +362,6 @@ function createFinancialCommercialService({
     });
   }
 
-  function weekStartForCivilDate(civilDate) {
-    const [year, month, day] = civilDate.split("-").map(Number);
-    const date = new Date(Date.UTC(year, month - 1, day));
-    const daysSinceMonday = (date.getUTCDay() + 6) % 7;
-    date.setUTCDate(date.getUTCDate() - daysSinceMonday);
-    return date.toISOString().slice(0, 10);
-  }
-
   async function reviseSettlement({ actorUserId, idempotencyKey, appointmentId, newPaymentMethod, reason, expectedFinancialVersion } = {}) {
     const actor = id(actorUserId, "actorUserId");
     const appointmentObjectId = id(appointmentId, "appointmentId");
@@ -381,7 +371,6 @@ function createFinancialCommercialService({
       fail(400, "INVALID_FINANCIAL_VERSION", "expectedFinancialVersion debe ser un entero no negativo");
     }
     const correctionDate = GiftCard.civilDateInMexico(clock.now());
-    const weekStart = weekStartForCivilDate(correctionDate);
     const payload = {
       appointmentId: String(appointmentObjectId), newPaymentMethod: nextMethod,
       reason: why, expectedFinancialVersion
@@ -394,9 +383,8 @@ function createFinancialCommercialService({
       if (appointment.financialVersion !== expectedFinancialVersion) {
         fail(409, "APPOINTMENT_VERSION_CONFLICT", "La cita cambio antes de confirmar la correccion");
       }
-      if (!FinancialEntry.validCivilDate(appointment.fecha)
-          || appointment.fecha < weekStart || appointment.fecha > correctionDate) {
-        fail(409, "CLOSED_FINANCIAL_PERIOD", "Por seguridad, solo pueden corregirse citas de la semana financiera en curso");
+      if (!FinancialEntry.validCivilDate(appointment.fecha) || appointment.fecha > correctionDate) {
+        fail(409, "INVALID_APPOINTMENT_DATE", "La fecha de la cita no es valida para correccion financiera");
       }
 
       const settlement = await models.AppointmentPaymentSettlement.findOne({
