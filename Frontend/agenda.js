@@ -1000,7 +1000,7 @@ function obtenerProgresoRecompensas(reward) {
       servicioNombre: AGENDA_REWARD_TYPES[tipo],
       cantidad,
       objetivo,
-      rewardEligible: Boolean(item.rewardEligible || cantidad >= objetivo)
+      rewardEligible: item.rewardEligible === true
     };
   });
 }

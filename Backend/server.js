@@ -7849,6 +7849,7 @@ app.delete("/admin/appointments/:id", auth, requireAdmin, adminWriteLimiter, asy
 });
 
 app.get("/admin/customers/:telefono/rewards", auth, requireAdmin, async (req, res) => {
+  res.set("Cache-Control", "no-store");
   try {
     const { telefono, filtro: filtroTelefono } = construirFiltroTelefonoAgenda(req.params.telefono);
 
@@ -7856,17 +7857,31 @@ app.get("/admin/customers/:telefono/rewards", auth, requireAdmin, async (req, re
       return res.status(400).json({ message: "clienteTelefono es obligatorio" });
     }
 
-    const citasCompletadas = await Appointment.find({
-      ...filtroTelefono,
-      estado: "completada",
-      rewardGratisAplicado: { $ne: true },
-      rewardConsumido: { $ne: true }
-    })
-      .select("servicioTipo servicioCategoria servicioPaquete servicioNombre servicioKey mascotaNombre serviciosDetalle rewardUnidadesConsumidas rewardConsumido");
-    const progresoRecompensas = crearProgresoRecompensasAgenda(citasCompletadas);
+    const profiles = await CustomerProfile.find({ telefonoNormalizado: telefono }).limit(2);
+    let progresoRecompensas = crearProgresoRecompensasAgenda([]);
+    if (profiles.length === 1) {
+      const { progresoFidelidad } = await construirResumenCustomerProfile(profiles[0]);
+      for (const [tipo, item] of Object.entries(progresoFidelidad)) {
+        progresoRecompensas[tipo] = {
+          ...progresoRecompensas[tipo],
+          cantidad: item.completados,
+          objetivo: item.objetivo,
+          rewardEligible: item.rewardEligible
+        };
+      }
+    } else if (profiles.length === 0) {
+      const citasCompletadas = await Appointment.find({
+        ...filtroTelefono,
+        estado: "completada",
+        rewardGratisAplicado: { $ne: true },
+        rewardConsumido: { $ne: true }
+      })
+        .select("servicioTipo servicioCategoria servicioPaquete servicioNombre servicioKey mascotaNombre serviciosDetalle rewardUnidadesConsumidas rewardConsumido");
+      progresoRecompensas = crearProgresoRecompensasAgenda(citasCompletadas);
+    }
     const serviciosAgrupados = Object.values(progresoRecompensas)
       .sort((a, b) => b.cantidad - a.cantidad || a.servicioTipo.localeCompare(b.servicioTipo));
-    const elegible = serviciosAgrupados.find((item) => item.cantidad >= 8);
+    const elegible = serviciosAgrupados.find((item) => item.rewardEligible);
 
     res.json({
       clienteTelefono: telefono,
