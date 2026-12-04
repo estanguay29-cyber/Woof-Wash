@@ -55,3 +55,21 @@ test("servicio administrativo concilia histórico, venta Gift Card y gasto sin d
   assert.equal(result.totals.giftCardAvailableBalance, 500);
   assert.equal(result.days[0].cashMovement, 700);
 });
+
+test("resumen adjunta las asignaciones de la liquidación activa sin reclasificar sus totales", async () => {
+  const models = {
+    Appointment: { find: () => query([{ _id: "a1", estado: "completada", fecha: "2026-11-17", hora: "10:00", clienteNombre: "Cesar Diaz", mascotaNombre: "Maggie", totalCobrado: 700, paymentMethod: null, activeSettlementId: "s1" }]) },
+    AppointmentPaymentSettlement: { find: () => query([{ _id: "s1", appointmentId: "a1", status: "active", serviceValueCents: 70000, classification: "mixed", financialEntryIds: ["e1"], giftCardMovementIds: ["m1"] }]) },
+    FinancialEntry: { find: () => query([{ _id: "e1", kind: "service_cash_receipt", direction: "credit", amountCents: 25000, effectiveDate: "2026-11-17", appointmentId: "a1", settlementId: "s1" }]) },
+    GiftCardMovement: { find: () => query([{ _id: "m1", kind: "redemption", cardType: "amount", amountCents: 45000, effectiveDate: "2026-11-17", appointmentId: "a1", settlementId: "s1", giftCardId: "g1" }]) },
+    GiftCard: { find: () => query([{ _id: "g1", type: "amount", status: "active", balanceCents: 0, heldBalanceCents: 0, expiresOn: "2027-02-17" }]) },
+    Expense: { find: () => query([]) }
+  };
+  const result = await createFinancialAdminSummaryService({ models, today: "2026-11-18" })
+    .get({ from: "2026-11-17", to: "2026-11-17" });
+  assert.deepEqual(result.days[0].appointments[0].paymentAllocations, { cash: 250, transfer: 0, giftCard: 450 });
+  assert.deepEqual(
+    [result.totals.serviceRevenue, result.totals.cashRevenue, result.totals.transferRevenue, result.totals.giftCardApplied, result.totals.totalNewMoneyReceived],
+    [700, 250, 0, 450, 250]
+  );
+});

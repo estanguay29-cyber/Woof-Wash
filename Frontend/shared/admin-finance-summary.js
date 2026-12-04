@@ -68,6 +68,23 @@
     if (start.month !== end.month) return `Del ${formatCivilDate(from)} al ${formatCivilDate(to, { year: "numeric" })}`;
     return `Del ${start.day} al ${formatCivilDate(to, { year: "numeric" })}`;
   }
+  function formatAppointmentPayment(appointment) {
+    const allocations = appointment.paymentAllocations;
+    if (allocations) {
+      const components = [
+        ["Gift Card", allocations.giftCard],
+        ["Efectivo", allocations.cash],
+        ["Transferencia", allocations.transfer]
+      ].filter(([, amount]) => amount > 0);
+      if (components.length > 1) {
+        return `Pago mixto (${components.map(([label, amount]) => `${label}: ${formatMoney(amount)}`).join(" + ")})`;
+      }
+      if (components[0]?.[0] === "Gift Card") return `Gift Card: ${formatMoney(components[0][1])}`;
+      if (components[0]) return components[0][0];
+    }
+    return appointment.paymentMethod === "cash" ? "Efectivo"
+      : appointment.paymentMethod === "transfer" ? "Transferencia" : "⚠️ Forma de pago pendiente";
+  }
   function buildFinanceSummaryMessage(summary) {
     if (!validSummary(summary)) throw new TypeError("INVALID_FINANCE_SUMMARY");
     const lines = ["🐾 WOOF & WASH", "Resumen de operación", "", `📅 ${formatMessagePeriod(summary.period.from, summary.period.to)}`];
@@ -81,8 +98,7 @@
         const identity = items ? `${customer} — ${items}` : customer;
         if (appointment.amountStatus === "missing") lines.push(`• ${identity} — ⚠️ Sin monto registrado`);
         else {
-          const method = appointment.paymentMethod === "cash" ? "Efectivo"
-            : appointment.paymentMethod === "transfer" ? "Transferencia" : "⚠️ Forma de pago pendiente";
+          const method = formatAppointmentPayment(appointment);
           lines.push(`• ${identity} — ${formatMoney(appointment.amountCharged)} · ${method}${appointment.amountCharged === 0 && appointment.rewardApplied === true ? " (servicio gratis)" : ""}`);
         }
       });
@@ -168,6 +184,8 @@
         && typeof appointment.time === "string" && Array.isArray(appointment.items)
         && ["recorded", "missing"].includes(appointment.amountStatus)
         && ["cash", "transfer", null].includes(appointment.paymentMethod)
+        && (appointment.paymentAllocations == null || (["cash", "transfer", "giftCard"].every((key) => typeof appointment.paymentAllocations[key] === "number" && Number.isFinite(appointment.paymentAllocations[key]) && appointment.paymentAllocations[key] >= 0)
+          && ["cash", "transfer", "giftCard"].some((key) => appointment.paymentAllocations[key] > 0)))
         && (appointment.amountStatus === "recorded"
           ? typeof appointment.amountCharged === "number" && Number.isFinite(appointment.amountCharged)
           : appointment.amountCharged === null))
@@ -497,7 +515,7 @@
     }, true);
   }
 
-  const api = { init, activate, deactivate, invalidate, periodPending, periodChanged, validateRange, validSummary, renderSummary, buildFinanceSummaryMessage,
+  const api = { init, activate, deactivate, invalidate, periodPending, periodChanged, validateRange, validSummary, renderSummary, buildFinanceSummaryMessage, formatAppointmentPayment,
     normalizeMessageText, todayInMexico, formatMoney, formatCivilDate, formatMessagePeriod, _load: load, _openMessagePreview: openMessagePreview,
     _copyMessage: copyMessage, _shareMessageWhatsapp: shareMessageWhatsapp, _showSummaryView: showSummaryView, _state: state };
   if (typeof module !== "undefined" && module.exports) module.exports = api;

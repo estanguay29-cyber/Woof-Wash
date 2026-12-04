@@ -7,7 +7,7 @@ const FinancialEntry = require("../FinancialEntry");
 const GiftCard = require("../GiftCard");
 const GiftCardMovement = require("../GiftCardMovement");
 const { buildFinanceSummary, validateSummaryRange } = require("./financeSummaryService");
-const { reconcileFinancialPeriod } = require("./financialReconciliationService");
+const { reconcileFinancialPeriod, reconcileSettlement } = require("./financialReconciliationService");
 
 function defaultModels() {
   return { Appointment, AppointmentPaymentSettlement, Expense, FinancialEntry, GiftCard, GiftCardMovement };
@@ -80,6 +80,25 @@ function createFinancialAdminSummaryService({ models = defaultModels(), today } 
       });
       const full = reconcile(range.from, range.to);
       const legacyShape = buildFinanceSummary({ ...range, appointments, expenses });
+      const activeAllocations = new Map();
+      for (const settlement of settlements) {
+        if (settlement.status !== "active") continue;
+        const row = reconcileSettlement(
+          settlement,
+          (settlement.financialEntryIds || []).map((id) => entriesById.get(String(id))).filter(Boolean),
+          (settlement.giftCardMovementIds || []).map((id) => movements.find((movement) => String(movement._id) === String(id))).filter(Boolean)
+        );
+        activeAllocations.set(row.appointmentId, {
+          cash: money(row.cashAllocatedCents),
+          transfer: money(row.transferAllocatedCents),
+          giftCard: money(row.giftCardAppliedCents)
+        });
+      }
+      for (const day of legacyShape.days) {
+        for (const appointment of day.appointments) {
+          appointment.paymentAllocations = activeAllocations.get(appointment.id) || null;
+        }
+      }
       for (const day of legacyShape.days) {
         const daily = reconcile(day.date, day.date);
         const totals = totalsFrom(daily);

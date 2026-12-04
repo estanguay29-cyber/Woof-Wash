@@ -341,6 +341,37 @@ test("builder puro produce el string básico completo sin consultar ni mutar el 
   assert.doesNotMatch(source.match(/function buildFinanceSummaryMessage[\s\S]+?\n  }/)?.[0] || "", /fetch|agendaFetch|document|localStorage/);
 });
 
+test("mensaje lee asignaciones activas para pagos mixtos y Gift Card íntegra sin alterar totales", () => {
+  const { summary } = setup();
+  const data = rangedFixture("2026-08-17", "2026-08-17");
+  data.days[0].appointments = [
+    { ...data.days[0].appointments[0], customer: "Cesar Diaz", items: [{ name: "Maggie" }, { name: "Donatella" }], amountCharged: 700, paymentMethod: null, paymentAllocations: { giftCard: 450, cash: 250, transfer: 0 } },
+    { ...data.days[0].appointments[0], id: "cash", amountCharged: 6178, paymentMethod: "cash" },
+    { ...data.days[0].appointments[0], id: "transfer", amountCharged: 1347, paymentMethod: "transfer" }
+  ];
+  data.days[0].expenses = [];
+  data.metrics = { ...data.metrics, appointmentsCompleted: 3, appointmentsWithAmount: 3, appointmentsWithoutAmount: 0, activeExpenses: 0 };
+  data.days[0].serviceRevenue = 8225; data.days[0].cashRevenue = 6428; data.days[0].transferRevenue = 1347; data.days[0].expensesTotal = 0; data.days[0].cashMovement = 6428;
+  Object.assign(data.totals, { serviceRevenue: 8225, cashRevenue: 6428, transferRevenue: 1347, totalNewMoneyReceived: 7775, giftCardApplied: 450, expenses: 0, netCash: 6428, cashToDeliver: 6428, expectedCash: 8428 });
+  const totalsBefore = structuredClone(data.totals);
+  const message = summary.buildFinanceSummaryMessage(data);
+  assert.ok(message.includes("Cesar Diaz — Maggie y Donatella — $700.00 · Pago mixto (Gift Card: $450.00 + Efectivo: $250.00)"));
+  for (const expected of ["Valor de servicios: $8,225.00", "Dinero nuevo recibido: $7,775.00", "Total ingresos en efectivo: $6,428.00", "Total ingresos por transferencia: $1,347.00", "Canjes Gift Card: $450.00", "Efectivo total esperado: $8,428.00"]) assert.ok(message.includes(expected), expected);
+  assert.deepEqual(data.totals, totalsBefore);
+  assert.doesNotMatch(message, /Forma de pago pendiente/);
+  assert.deepEqual([
+    { giftCard: 0, cash: 250, transfer: 450 },
+    { giftCard: 450, cash: 0, transfer: 250 },
+    { giftCard: 300, cash: 150, transfer: 250 },
+    { giftCard: 700, cash: 0, transfer: 0 }
+  ].map((paymentAllocations) => summary.formatAppointmentPayment({ paymentAllocations })), [
+    "Pago mixto (Efectivo: $250.00 + Transferencia: $450.00)",
+    "Pago mixto (Gift Card: $450.00 + Transferencia: $250.00)",
+    "Pago mixto (Gift Card: $300.00 + Efectivo: $150.00 + Transferencia: $250.00)",
+    "Gift Card: $700.00"
+  ]);
+});
+
 test("mensaje concilia 10,000 efectivo, 8,000 transferencia, 3,500 gastos y una corrección de 500", () => {
   const { summary } = setup();
   const before = fixture({
