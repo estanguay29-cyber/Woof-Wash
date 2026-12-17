@@ -141,6 +141,12 @@ let lookupClienteTelefono = "";
 let rewardClienteActual = null;
 let clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
 let mascotasPersistentesCliente = [];
+let autosPersistentesCliente = [];
+let mascotasHistoricasCliente = [];
+let autosHistoricosCliente = [];
+let direccionesClienteActual = [];
+let selectedCustomerProfileId = "";
+let selectedAddressId = "";
 let duracionBloqueadaManualCrear = false;
 let duracionBloqueadaManualEditar = false;
 let empleadosAgenda = [];
@@ -1068,7 +1074,13 @@ function obtenerSnapshotAutollenadoCliente(form) {
     clienteEmail: form.elements.clienteEmail?.value || "",
     direccion: form.elements.direccionCita?.value || "",
     zona: form.elements.zonaCita?.value || "",
-    notas: form.elements.notasCita?.value || ""
+    notas: form.elements.notasCita?.value || "",
+    locationUrl: form.elements.locationUrlCita?.value || "",
+    domicilioId: form.elements.domicilioId?.value || "", domicilioAlias: form.elements.domicilioAlias?.value || "",
+    coloniaCita: form.elements.coloniaCita?.value || "", direccionCita: form.elements.direccionCita?.value || "",
+    locationUrlCita: form.elements.locationUrlCita?.value || "", referenciasDomicilio: form.elements.referenciasDomicilio?.value || "",
+    indicacionesAcceso: form.elements.indicacionesAcceso?.value || "", recibeNombre: form.elements.recibeNombre?.value || "",
+    telefonoAlternativo: form.elements.telefonoAlternativo?.value || ""
   };
 }
 
@@ -1088,6 +1100,7 @@ function aplicarAutollenadoCliente(cliente, snapshot) {
   aplicado = setSiNoCambio(form.elements.clienteEmail, cliente.clienteEmail, snapshot.clienteEmail) || aplicado;
   aplicado = setSiNoCambio(form.elements.direccionCita, cliente.direccion, snapshot.direccion) || aplicado;
   aplicado = setSiNoCambio(form.elements.notasCita, cliente.notas, snapshot.notas) || aplicado;
+  aplicado = setSiNoCambio(form.elements.locationUrlCita, cliente.locationUrl, snapshot.locationUrl) || aplicado;
 
   const zona = normalizarZonaAgenda(cliente.zona);
   if (zonaCita && !zonaCita.disabled && zona && (!zonaCita.value || zonaCita.value === snapshot.zona)) {
@@ -1098,7 +1111,49 @@ function aplicarAutollenadoCliente(cliente, snapshot) {
   return aplicado;
 }
 
-async function buscarYAutollenarClientePorTelefono() {
+function renderizarSelectorClientesCoincidentes(candidates = []) {
+  const wrapper = document.getElementById("agendaCustomerCandidateWrapper");
+  const select = document.getElementById("agendaCustomerCandidate");
+  if (!wrapper || !select) return;
+  wrapper.classList.toggle("hidden", !candidates.length);
+  select.innerHTML = candidates.length
+    ? `<option value="">Selecciona un perfil</option>${candidates.map((item) => `<option value="${escapeHtml(item.id)}">${escapeHtml(item.nombre)}${item.email ? ` · ${escapeHtml(item.email)}` : ""} · ${item.direcciones || 0} domicilio(s)</option>`).join("")}`
+    : "";
+}
+
+function renderizarSelectorDirecciones(direcciones = []) {
+  direccionesClienteActual = Array.isArray(direcciones) ? direcciones : [];
+  const wrapper = document.getElementById("agendaAddressCandidateWrapper");
+  const select = document.getElementById("agendaAddressCandidate");
+  const cards = document.getElementById("agendaAddressCards");
+  if (!wrapper || !select || !cards) return;
+  wrapper.classList.toggle("hidden", !direccionesClienteActual.length);
+  select.innerHTML = `<option value="">Selecciona un domicilio</option>${direccionesClienteActual.map((item, index) => `<option value="${index}">${escapeHtml(item.direccion)}${item.zona ? ` · ${escapeHtml(item.zona)}` : ""}</option>`).join("")}`;
+  cards.innerHTML = direccionesClienteActual.map((item, index) => `<button type="button" class="agenda-address-card ${selectedAddressId && selectedAddressId === item.id ? "is-selected" : ""}" data-address-index="${index}" aria-pressed="${selectedAddressId === item.id}"><span>📍</span><span><strong>${escapeHtml(item.alias || "Domicilio")}${item.principal ? " · Principal" : ""}</strong><small>${escapeHtml(item.direccion)}${item.colonia ? ` · ${escapeHtml(item.colonia)}` : ""}</small>${item.locationUrl ? "<em>Maps disponible</em>" : ""}</span></button>`).join("");
+}
+
+function aplicarDireccionCliente(address = {}, { force = true, snapshot = null } = {}) {
+  const form = obtenerElementosAgenda().form;
+  if (!form || !address) return;
+  const values = { domicilioId: address.id || "", domicilioAlias: address.alias || "", coloniaCita: address.colonia || "",
+    direccionCita: address.direccion || "", locationUrlCita: address.locationUrl || "",
+    referenciasDomicilio: address.referencias || "", indicacionesAcceso: address.indicacionesAcceso || "",
+    recibeNombre: address.recibeNombre || "", telefonoAlternativo: address.telefonoAlternativo || "" };
+  Object.entries(values).forEach(([name, value]) => {
+    const input = form.elements[name];
+    if (input && (force || !input.value || (snapshot && input.value === (snapshot[name] || "")))) input.value = value;
+  });
+  const zona = normalizarZonaAgenda(address.zona);
+  if (zona && (force || !obtenerElementosAgenda().zonaCita?.value)) obtenerElementosAgenda().zonaCita.value = zona;
+  selectedAddressId = address.id || "";
+  const guardar = document.getElementById("guardarDomicilio");
+  const ocasional = document.getElementById("domicilioOcasional");
+  if (guardar) guardar.checked = !address.id;
+  if (ocasional) ocasional.checked = !address.id;
+  renderizarSelectorDirecciones(direccionesClienteActual);
+}
+
+async function buscarYAutollenarClientePorTelefono(customerId = "") {
   const { form, clienteTelefonoPais, clienteTelefono } = obtenerElementosAgenda();
   if (!form || !clienteTelefono) return;
 
@@ -1110,6 +1165,15 @@ async function buscarYAutollenarClientePorTelefono() {
     lookupClienteTelefono = "";
     rewardClienteActual = null;
     mascotasPersistentesCliente = [];
+    autosPersistentesCliente = [];
+    mascotasHistoricasCliente = [];
+    autosHistoricosCliente = [];
+    renderizarSelectorClientesCoincidentes([]);
+    renderizarSelectorDirecciones([]);
+    mascotasHistoricasCliente = [];
+    autosHistoricosCliente = [];
+    direccionesClienteActual = [];
+    selectedCustomerProfileId = "";
     clasificacionClienteActual = { clasificacion: "gray", observaciones: "" };
     mostrarAvisoLookupCliente("");
     mostrarAvisoProgresoRecompensa(null);
@@ -1118,7 +1182,7 @@ async function buscarYAutollenarClientePorTelefono() {
   }
   clienteTelefono.setCustomValidity("");
 
-  if (telefono.normalizado === lookupClienteTelefono) return;
+  if (!customerId && telefono.normalizado === lookupClienteTelefono) return;
 
   const requestId = ++lookupClienteRequestId;
   const snapshot = obtenerSnapshotAutollenadoCliente(form);
@@ -1126,7 +1190,7 @@ async function buscarYAutollenarClientePorTelefono() {
 
   try {
     const [lookupResult, rewardResult] = await Promise.allSettled([
-      agendaFetch(`/admin/customers/lookup?telefono=${encodeURIComponent(telefono.normalizado)}`),
+      agendaFetch(`/admin/customers/lookup?telefono=${encodeURIComponent(telefono.normalizado)}${customerId ? `&customerId=${encodeURIComponent(customerId)}` : ""}`),
       agendaFetch(`/admin/customers/${encodeURIComponent(telefono.normalizado)}/rewards`)
     ]);
     if (requestId !== lookupClienteRequestId) return;
@@ -1144,7 +1208,24 @@ async function buscarYAutollenarClientePorTelefono() {
 
     if (lookupResult.status !== "fulfilled") return;
     const data = lookupResult.value;
+    if (data?.ambiguous) {
+      selectedCustomerProfileId = "";
+      mascotasPersistentesCliente = [];
+      autosPersistentesCliente = [];
+      mascotasHistoricasCliente = [];
+      autosHistoricosCliente = [];
+      renderizarSelectorClientesCoincidentes(data.candidates || []);
+      renderizarSelectorDirecciones([]);
+      mostrarAvisoLookupCliente("Hay varios clientes con este teléfono. Selecciona el perfil correcto.", "warning");
+      return;
+    }
+    renderizarSelectorClientesCoincidentes([]);
+    selectedCustomerProfileId = data?.customerId || "";
     mascotasPersistentesCliente = Array.isArray(data?.mascotas) ? data.mascotas : [];
+    autosPersistentesCliente = Array.isArray(data?.autos) ? data.autos : [];
+    mascotasHistoricasCliente = Array.isArray(data?.historicosMascotas) ? data.historicosMascotas : [];
+    autosHistoricosCliente = Array.isArray(data?.historicosAutos) ? data.historicosAutos : [];
+    renderizarSelectorDirecciones(data?.direcciones || []);
     renderizarBloquesServicios("", obtenerServiciosDesdeBloques(""));
 
     if (!data?.found || !data.cliente) {
@@ -1154,7 +1235,12 @@ async function buscarYAutollenarClientePorTelefono() {
     }
 
     cargarTelefonoEnFormulario(data.cliente.clienteTelefono || telefono.normalizado);
-    const aplicado = aplicarAutollenadoCliente(data.cliente, snapshot);
+    const clienteAutollenado = (data?.direcciones || []).length > 1
+      ? { ...data.cliente, direccion: "", zona: "", locationUrl: "" }
+      : data.cliente;
+    const aplicado = aplicarAutollenadoCliente(clienteAutollenado, snapshot);
+    if ((data?.direcciones || []).length === 1) aplicarDireccionCliente(data.direcciones[0], { force: false, snapshot });
+    if ((data?.direcciones || []).length > 1) selectedAddressId = "";
     mostrarClasificacionCliente(data.cliente);
     if (aplicado && clasificacionClienteActual.clasificacion === "gray") {
       mostrarAvisoLookupCliente("Datos del cliente encontrados y cargados. Puedes modificarlos si lo necesitas.", "success");
@@ -1280,6 +1366,17 @@ function obtenerConfigServiciosFormulario(prefijo = "") {
   };
 }
 
+function actualizarTarjetasModalidad(prefijo = "") {
+  const edit = prefijo === "edit";
+  const select = document.getElementById(edit ? "editTipoServicio" : "tipoServicio");
+  const picker = document.querySelector(`[data-mode-picker="${edit ? "edit" : "create"}"]`);
+  picker?.querySelectorAll("[data-mode]").forEach((button) => {
+    const selected = button.dataset.mode === select?.value;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  });
+}
+
 function obtenerCantidadServicios(value) {
   const cantidad = Number(value);
   if (!Number.isInteger(cantidad)) return AGENDA_SERVICIOS_MIN;
@@ -1293,12 +1390,14 @@ function placeholderSinFotoHtml() {
 
 function obtenerServiciosDesdeBloques(prefijo = "") {
   const { container, tipoSelect } = obtenerConfigServiciosFormulario(prefijo);
-  const tipo = SERVICIOS_CATALOGO[tipoSelect?.value] ? tipoSelect.value : "mascota";
+  const modalidad = tipoSelect?.value || "mascota";
   if (!container) return [];
 
   return [...container.querySelectorAll("[data-service-block]")].map((bloque) => {
     const servicio = {
-      tipo,
+      tipo: SERVICIOS_CATALOGO[bloque.querySelector("[data-service-type]")?.value]
+        ? bloque.querySelector("[data-service-type]").value
+        : (SERVICIOS_CATALOGO[modalidad] ? modalidad : "mascota"),
       categoria: bloque.querySelector("[data-service-category]")?.value || "",
       paquete: bloque.querySelector("[data-service-package]")?.value || "",
       notas: bloque.querySelector("[data-service-notes]")?.value || ""
@@ -1307,12 +1406,27 @@ function obtenerServiciosDesdeBloques(prefijo = "") {
     servicio.fotoUrl = bloque.dataset.photoUrl || "";
     servicio.fotoPublicId = bloque.dataset.photoPublicId || "";
     servicio._clientId = bloque.dataset.clientId || "";
-    if (tipo === "mascota") {
+    servicio.serviceUid = bloque.dataset.serviceUid || bloque.dataset.clientId || "";
+    if (servicio.tipo === "mascota") {
       servicio.clientItemId = bloque.querySelector("[data-client-item-id]")?.value || "";
       servicio.mascotaNombre = bloque.querySelector("[data-pet-name]")?.value || "";
       servicio.raza = bloque.querySelector("[data-pet-breed]")?.value || "";
       servicio.mascotaEdad = bloque.querySelector("[data-pet-age]")?.value || "";
+      servicio.tamano = bloque.querySelector("[data-pet-size]")?.value || "";
+      servicio.tipoPelo = bloque.querySelector("[data-pet-coat]")?.value || "";
+      servicio.cuidados = bloque.querySelector("[data-item-care]")?.value || "";
+    } else {
+      servicio.clientItemId = bloque.querySelector("[data-client-item-id]")?.value || "";
+      servicio.vehiculoNombre = bloque.querySelector("[data-vehicle-name]")?.value || "";
+      servicio.marca = bloque.querySelector("[data-vehicle-brand]")?.value || "";
+      servicio.modelo = bloque.querySelector("[data-vehicle-model]")?.value || "";
+      servicio.anio = bloque.querySelector("[data-vehicle-year]")?.value || "";
+      servicio.color = bloque.querySelector("[data-vehicle-color]")?.value || "";
+      servicio.tipoVehiculo = bloque.querySelector("[data-vehicle-type]")?.value || "";
+      servicio.placas = bloque.querySelector("[data-vehicle-plates]")?.value || "";
     }
+    servicio.historicalAppointmentId = bloque.dataset.historicalAppointmentId || "";
+    servicio.historicalServiceIndex = bloque.dataset.historicalServiceIndex || "";
 
     return servicio;
   });
@@ -1341,7 +1455,8 @@ function obtenerServicioFallbackFormulario(prefijo = "") {
 function actualizarEtiquetaCantidadServicios(prefijo = "") {
   const { tipoSelect, cantidadLabel } = obtenerConfigServiciosFormulario(prefijo);
   if (!cantidadLabel) return;
-  cantidadLabel.textContent = tipoSelect?.value === "auto" ? "Número de autos" : "Número de mascotas";
+  cantidadLabel.textContent = tipoSelect?.value === "auto" ? "Número de autos"
+    : tipoSelect?.value === "ambos" ? "Total de servicios" : "Número de mascotas";
 }
 
 function limpiarFotosBloquesFormulario(prefijo = "") {
@@ -1352,13 +1467,38 @@ function limpiarFotosBloquesFormulario(prefijo = "") {
   });
 }
 
+function obtenerRegistrosDisponibles(tipo) {
+  const persistentes = tipo === "auto" ? autosPersistentesCliente : mascotasPersistentesCliente;
+  const historicos = tipo === "auto" ? autosHistoricosCliente : mascotasHistoricasCliente;
+  return [
+    ...persistentes.map((item) => ({ ...item, selectionValue: String(item.id), historical: false })),
+    ...historicos.map((item) => ({ ...item, selectionValue: `history:${item.historicalAppointmentId}:${item.historicalServiceIndex}`, historical: true }))
+  ];
+}
+
+function etiquetaRegistroDisponible(item = {}, tipo = "mascota") {
+  if (tipo === "mascota") return [item.nombre || item.mascotaNombre || "Mascota", item.raza, item.edad || item.mascotaEdad].filter(Boolean).join(" · ");
+  return [item.nombre || item.vehiculoNombre || [item.marca, item.modelo].filter(Boolean).join(" ") || "Auto", item.color, item.placas].filter(Boolean).join(" · ");
+}
+
+function crearSelectorRegistrosHtml(tipo, servicio = {}) {
+  const registros = obtenerRegistrosDisponibles(tipo);
+  if (!registros.length && !servicio.clientItemId) return "";
+  const current = servicio.clientItemId || (servicio.historicalAppointmentId
+    ? `history:${servicio.historicalAppointmentId}:${servicio.historicalServiceIndex}` : "");
+  return `<section class="agenda-link-picker"><div class="agenda-link-picker-title"><strong>${tipo === "auto" ? "Autos disponibles" : "Mascotas disponibles"}</strong><small>Selecciona solo el registro que recibirá este servicio</small></div><div class="agenda-link-card-grid">
+    ${registros.map((item) => `<button type="button" class="agenda-link-card ${String(current) === item.selectionValue ? "is-selected" : ""}" data-link-item="${escapeHtml(item.selectionValue)}" data-link-type="${tipo}" aria-pressed="${String(current) === item.selectionValue}"><span class="agenda-link-icon">${tipo === "auto" ? "🚗" : "🐶"}</span><span><strong>${escapeHtml(etiquetaRegistroDisponible(item, tipo))}</strong><small>${item.historical ? `Histórico · ${escapeHtml(item.fechaUltimoServicio || "")}` : "Perfil del cliente"}</small></span></button>`).join("")}
+    <button type="button" class="agenda-link-card ${current ? "" : "is-selected"}" data-link-item="" data-link-type="${tipo}" aria-pressed="${!current}"><span class="agenda-link-icon">＋</span><span><strong>Registro nuevo</strong><small>Se guardará al crear la cita</small></span></button>
+  </div><select data-client-item-id class="agenda-visually-hidden"><option value=""></option>${registros.filter((item) => !item.historical).map((item) => `<option value="${escapeHtml(item.id)}" ${String(servicio.clientItemId || "") === String(item.id) ? "selected" : ""}>${escapeHtml(etiquetaRegistroDisponible(item, tipo))}</option>`).join("")}</select></section>`;
+}
+
 function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
   const config = obtenerConfigServiciosFormulario(prefijo);
   const { tipoSelect, cantidadSelect, container, notice } = config;
   if (!tipoSelect || !cantidadSelect || !container) return;
 
-  const tipo = SERVICIOS_CATALOGO[tipoSelect.value] ? tipoSelect.value : "mascota";
-  const catalogo = SERVICIOS_CATALOGO[tipo];
+  const modalidad = tipoSelect.value;
+  actualizarTarjetasModalidad(prefijo);
   const serviciosActuales = Array.isArray(serviciosIniciales)
     ? serviciosIniciales
     : (obtenerServiciosDesdeBloques(prefijo).length ? obtenerServiciosDesdeBloques(prefijo) : obtenerServicioFallbackFormulario(prefijo));
@@ -1368,6 +1508,10 @@ function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
 
   container.innerHTML = Array.from({ length: cantidad }, (_, index) => {
     const servicio = serviciosActuales[index] || serviciosActuales[0] || {};
+    const tipo = modalidad === "ambos" && SERVICIOS_CATALOGO[servicio.tipo]
+      ? servicio.tipo
+      : (SERVICIOS_CATALOGO[modalidad] ? modalidad : "mascota");
+    const catalogo = SERVICIOS_CATALOGO[tipo];
     const categoria = buscarOpcionServicio(catalogo.categorias, servicio.categoria)?.value || catalogo.categorias[0]?.value || "";
     const paquete = buscarOpcionServicio(catalogo.paquetes, servicio.paquete)?.value || catalogo.paquetes[0]?.value || "";
     const titulo = `${formatearServicio(tipo)} ${index + 1}`;
@@ -1375,14 +1519,7 @@ function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
     const fotoUrl = String(servicio.fotoUrl || "");
     const camposMascota = tipo === "mascota"
       ? `
-        ${mascotasPersistentesCliente.length || servicio.clientItemId ? `<label>
-          Mascota registrada
-          <select data-client-item-id>
-            <option value="">Sin vincular</option>
-            ${servicio.clientItemId && !mascotasPersistentesCliente.some((pet) => String(pet.id) === String(servicio.clientItemId)) ? `<option value="${escapeHtml(servicio.clientItemId)}" selected>${escapeHtml(servicio.mascotaNombre || "Mascota vinculada")}</option>` : ""}
-            ${mascotasPersistentesCliente.map((pet) => `<option value="${escapeHtml(pet.id)}" ${String(servicio.clientItemId || "") === String(pet.id) ? "selected" : ""}>${escapeHtml(pet.nombre || "Mascota")}</option>`).join("")}
-          </select>
-        </label>` : ""}
+        ${crearSelectorRegistrosHtml("mascota", servicio)}
         <label>
           Nombre de mascota
           <input type="text" maxlength="80" autocomplete="off" data-pet-name value="${escapeHtml(servicio.mascotaNombre || "")}">
@@ -1395,6 +1532,9 @@ function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
           Edad de mascota
           <input type="number" min="1" max="40" step="1" inputmode="numeric" data-pet-age value="${Number.isInteger(servicio.mascotaEdad) ? String(servicio.mascotaEdad) : escapeHtml(servicio.mascotaEdad || "")}">
         </label>
+        <label>Tamaño<input type="text" maxlength="40" data-pet-size value="${escapeHtml(servicio.tamano || "")}"></label>
+        <label>Tipo de pelo<input type="text" maxlength="80" data-pet-coat value="${escapeHtml(servicio.tipoPelo || "")}"></label>
+        <label class="agenda-service-block-notes">Cuidados permanentes<textarea rows="2" maxlength="500" data-item-care>${escapeHtml(servicio.cuidados || "")}</textarea></label>
         <div class="agenda-pet-photo-control">
           <span class="agenda-pet-photo-preview">${fotoUrl ? `<img src="${escapeHtml(fotoUrl)}" alt="Foto de ${escapeHtml(servicio.mascotaNombre || "mascota")}">` : placeholderSinFotoHtml()}</span>
           <label class="admin-button admin-button-light">${fotoUrl ? "Cambiar foto" : "Elegir foto"}<input type="file" accept="image/jpeg,image/png,image/webp" data-pet-photo class="agenda-visually-hidden"></label>
@@ -1405,6 +1545,15 @@ function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
       : "";
     const camposVehiculo = tipo === "auto"
       ? `
+        ${crearSelectorRegistrosHtml("auto", servicio)}
+        <label>Nombre o identificación<input type="text" maxlength="120" data-vehicle-name value="${escapeHtml(servicio.vehiculoNombre || "")}"></label>
+        <label>Marca<input type="text" maxlength="80" data-vehicle-brand value="${escapeHtml(servicio.marca || "")}"></label>
+        <label>Modelo<input type="text" maxlength="80" data-vehicle-model value="${escapeHtml(servicio.modelo || "")}"></label>
+        <label>Tipo de vehículo<input type="text" maxlength="80" data-vehicle-type value="${escapeHtml(servicio.tipoVehiculo || "")}"></label>
+        <label>Año<input type="text" maxlength="10" data-vehicle-year value="${escapeHtml(servicio.anio || "")}"></label>
+        <label>Color<input type="text" maxlength="40" data-vehicle-color value="${escapeHtml(servicio.color || "")}"></label>
+        <label>Placas<input type="text" maxlength="30" data-vehicle-plates value="${escapeHtml(servicio.placas || "")}"></label>
+        <label class="agenda-service-block-notes">Indicaciones permanentes<textarea rows="2" maxlength="500" data-item-care>${escapeHtml(servicio.cuidados || "")}</textarea></label>
         <div class="agenda-pet-photo-control">
           <span class="agenda-pet-photo-preview">${fotoUrl ? `<img src="${escapeHtml(fotoUrl)}" alt="Foto de vehículo ${index + 1}">` : placeholderSinFotoHtml()}</span>
           <label class="admin-button admin-button-light">${fotoUrl ? "Cambiar foto" : "Elegir foto"}<input type="file" accept="image/jpeg,image/png,image/webp" data-pet-photo class="agenda-visually-hidden"></label>
@@ -1415,10 +1564,11 @@ function renderizarBloquesServicios(prefijo = "", serviciosIniciales = null) {
       : "";
 
     return `
-      <article class="agenda-service-block" data-service-block data-service-index="${index}" data-client-id="${escapeHtml(clientId)}" data-photo-url="${escapeHtml(fotoUrl)}" data-photo-public-id="${escapeHtml(servicio.fotoPublicId || "")}">
+      <article class="agenda-service-block" data-service-block data-service-index="${index}" data-client-id="${escapeHtml(clientId)}" data-service-uid="${escapeHtml(servicio.serviceUid || clientId)}" data-photo-url="${escapeHtml(fotoUrl)}" data-photo-public-id="${escapeHtml(servicio.fotoPublicId || "")}" data-historical-appointment-id="${escapeHtml(servicio.historicalAppointmentId || "")}" data-historical-service-index="${Number.isInteger(servicio.historicalServiceIndex) ? servicio.historicalServiceIndex : ""}">
         <div class="agenda-service-block-header">
           <strong>${escapeHtml(titulo)}</strong>
         </div>
+        ${modalidad === "ambos" ? `<label>Tipo de servicio<select data-service-type><option value="mascota" ${tipo === "mascota" ? "selected" : ""}>🐶 Mascota</option><option value="auto" ${tipo === "auto" ? "selected" : ""}>🚗 Auto</option></select></label>` : ""}
         ${camposMascota}
         ${camposVehiculo}
         <label>
@@ -1454,7 +1604,8 @@ function sincronizarServicioPrincipalDesdeBloques(prefijo = "") {
   const primerServicio = obtenerServiciosDesdeBloques(prefijo)[0];
   if (!tipoSelect || !categoriaPrincipal || !paquetePrincipal || !primerServicio) return null;
 
-  const tipo = SERVICIOS_CATALOGO[tipoSelect.value] ? tipoSelect.value : "mascota";
+  const tipo = SERVICIOS_CATALOGO[primerServicio.tipo] ? primerServicio.tipo
+    : (SERVICIOS_CATALOGO[tipoSelect.value] ? tipoSelect.value : "mascota");
   const servicio = obtenerServicioSeleccionado(tipo, primerServicio.categoria, primerServicio.paquete);
   categoriaPrincipal.value = servicio.servicioCategoria;
   paquetePrincipal.value = servicio.servicioPaquete;
@@ -1465,22 +1616,19 @@ function construirServiciosDetalleFormulario(prefijo = "") {
   sincronizarServicioPrincipalDesdeBloques(prefijo);
   const servicios = obtenerServiciosDesdeBloques(prefijo);
   const cantidad = obtenerCantidadServicios(servicios.length);
-  const tipo = obtenerConfigServiciosFormulario(prefijo).tipoSelect?.value || "mascota";
 
   if (servicios.length !== cantidad || cantidad < AGENDA_SERVICIOS_MIN || cantidad > AGENDA_SERVICIOS_MAX) {
     throw new Error("Selecciona entre 1 y 5 servicios.");
   }
 
   return servicios.map((servicio, index) => {
-    if (servicio.tipo !== tipo) {
-      throw new Error("No se pueden mezclar mascotas y autos en la misma cita.");
-    }
     if (!servicio.categoria || !servicio.paquete) {
-      throw new Error(`Completa categoría y paquete de ${formatearServicio(tipo)} ${index + 1}.`);
+      throw new Error(`Completa categoría y paquete de ${formatearServicio(servicio.tipo)} ${index + 1}.`);
     }
 
-    const normalizado = obtenerServicioSeleccionado(tipo, servicio.categoria, servicio.paquete);
+    const normalizado = obtenerServicioSeleccionado(servicio.tipo, servicio.categoria, servicio.paquete);
     const detalle = {
+      serviceUid: String(servicio.serviceUid || servicio._clientId || "").slice(0, 64),
       tipo: normalizado.servicioTipo,
       categoria: normalizado.servicioCategoria,
       paquete: normalizado.servicioPaquete,
@@ -1493,7 +1641,7 @@ function construirServiciosDetalleFormulario(prefijo = "") {
     detalle.fotoUrl = String(servicio.fotoUrl || "").trim().slice(0, 1000);
     detalle.fotoPublicId = String(servicio.fotoPublicId || "").trim().slice(0, 500);
     if (Boolean(detalle.fotoUrl) !== Boolean(detalle.fotoPublicId)) {
-      throw new Error(`La fotografía de ${formatearServicio(tipo).toLowerCase()} ${index + 1} está incompleta. Quítala o vuelve a cargarla.`);
+      throw new Error(`La fotografía de ${formatearServicio(servicio.tipo).toLowerCase()} ${index + 1} está incompleta. Quítala o vuelve a cargarla.`);
     }
 
     if (normalizado.servicioTipo === "mascota") {
@@ -1501,6 +1649,22 @@ function construirServiciosDetalleFormulario(prefijo = "") {
       detalle.mascotaNombre = String(servicio.mascotaNombre || "").trim().slice(0, 80);
       detalle.raza = String(servicio.raza || "").trim().slice(0, 80);
       detalle.mascotaEdad = normalizarEdadMascotaServicio(servicio.mascotaEdad, index);
+      detalle.tamano = String(servicio.tamano || "").trim().slice(0, 40);
+      detalle.tipoPelo = String(servicio.tipoPelo || "").trim().slice(0, 80);
+      detalle.cuidados = String(servicio.cuidados || "").trim().slice(0, 500);
+    } else {
+      detalle.clientItemId = String(servicio.clientItemId || "").trim();
+      detalle.vehiculoNombre = String(servicio.vehiculoNombre || "").trim().slice(0, 120);
+      detalle.marca = String(servicio.marca || "").trim().slice(0, 80);
+      detalle.modelo = String(servicio.modelo || "").trim().slice(0, 80);
+      detalle.anio = String(servicio.anio || "").trim().slice(0, 10);
+      detalle.color = String(servicio.color || "").trim().slice(0, 40);
+      detalle.tipoVehiculo = String(servicio.tipoVehiculo || "").trim().slice(0, 80);
+      detalle.placas = String(servicio.placas || "").trim().slice(0, 30);
+    }
+    if (servicio.historicalAppointmentId) {
+      detalle.historicalAppointmentId = String(servicio.historicalAppointmentId);
+      detalle.historicalServiceIndex = Number(servicio.historicalServiceIndex);
     }
 
     return detalle;
@@ -1509,6 +1673,9 @@ function construirServiciosDetalleFormulario(prefijo = "") {
 
 function aplicarMascotaPersistenteSeleccionada(select) {
   if (!select?.matches("[data-client-item-id]")) return;
+  const blockType = select.closest("[data-service-block]")?.querySelector("[data-service-type]")?.value
+    || obtenerConfigServiciosFormulario("").tipoSelect?.value;
+  if (blockType === "auto") return;
   const pet = mascotasPersistentesCliente.find((item) => String(item.id) === String(select.value));
   if (!pet) return;
   const bloque = select.closest("[data-service-block]");
@@ -1521,12 +1688,52 @@ function aplicarMascotaPersistenteSeleccionada(select) {
   if (age) age.value = /^\d+$/.test(String(pet.edad || "")) ? pet.edad : "";
 }
 
+function aplicarRegistroDisponibleSeleccionado(button) {
+  if (!button?.matches("[data-link-item]")) return;
+  const bloque = button.closest("[data-service-block]");
+  if (!bloque) return;
+  const tipo = button.dataset.linkType;
+  const value = button.dataset.linkItem || "";
+  const registros = obtenerRegistrosDisponibles(tipo);
+  const item = registros.find((record) => record.selectionValue === value) || null;
+  bloque.querySelectorAll("[data-link-item]").forEach((card) => {
+    const selected = card === button;
+    card.classList.toggle("is-selected", selected);
+    card.setAttribute("aria-pressed", String(selected));
+  });
+  const hiddenSelect = bloque.querySelector("[data-client-item-id]");
+  if (hiddenSelect) hiddenSelect.value = item && !item.historical ? item.id : "";
+  bloque.dataset.historicalAppointmentId = item?.historical ? item.historicalAppointmentId : "";
+  bloque.dataset.historicalServiceIndex = item?.historical ? String(item.historicalServiceIndex) : "";
+  if (!item) return;
+  if (item.fotoUrl) bloque.dataset.photoUrl = item.fotoUrl;
+
+  const set = (selector, valueToSet) => { const input = bloque.querySelector(selector); if (input && valueToSet !== undefined && valueToSet !== null && valueToSet !== "") input.value = valueToSet; };
+  if (tipo === "mascota") {
+    set("[data-pet-name]", item.nombre || item.mascotaNombre);
+    set("[data-pet-breed]", item.raza);
+    set("[data-pet-age]", item.edad || item.mascotaEdad);
+    set("[data-pet-size]", item.tamano);
+    set("[data-pet-coat]", item.tipoPelo);
+  } else {
+    set("[data-vehicle-name]", item.nombre || item.vehiculoNombre);
+    set("[data-vehicle-brand]", item.marca);
+    set("[data-vehicle-model]", item.modelo);
+    set("[data-vehicle-type]", item.tipoVehiculo);
+    set("[data-vehicle-year]", item.anio);
+    set("[data-vehicle-color]", item.color);
+    set("[data-vehicle-plates]", item.placas);
+  }
+  set("[data-item-care]", item.cuidados);
+}
+
 function actualizarCatalogoServicio({ tipoSelect, categoriaSelect, paqueteSelect, categoriaValue = "", paqueteValue = "" }) {
   if (!tipoSelect || !categoriaSelect || !paqueteSelect) return;
 
-  const tipo = SERVICIOS_CATALOGO[tipoSelect.value] ? tipoSelect.value : "mascota";
+  const modalidad = tipoSelect.value;
+  const tipo = SERVICIOS_CATALOGO[modalidad] ? modalidad : "mascota";
   const catalogo = SERVICIOS_CATALOGO[tipo];
-  tipoSelect.value = tipo;
+  if (modalidad !== "ambos") tipoSelect.value = tipo;
 
   llenarSelectServicio(categoriaSelect, catalogo.categorias, categoriaValue);
   llenarSelectServicio(paqueteSelect, catalogo.paquetes, paqueteValue);
@@ -1589,8 +1796,9 @@ async function cargarDisponibilidadFormulario({ modo = "crear", conservarHora = 
   if (!fechaInput || !tipoSelect || !paqueteSelect || !horaSelect || !submitButton) return;
 
   const fecha = fechaInput.value;
-  const servicioTipo = tipoSelect.value;
-  const servicioPaquete = paqueteSelect.value;
+  const servicioPrincipal = obtenerServiciosDesdeBloques(esEdicion ? "edit" : "")[0];
+  const servicioTipo = SERVICIOS_CATALOGO[servicioPrincipal?.tipo] ? servicioPrincipal.tipo : tipoSelect.value;
+  const servicioPaquete = servicioPrincipal?.paquete || paqueteSelect.value;
   const duracionBloqueadaMinutos = obtenerDuracionBloqueadaValida(duracionBloqueadaInput?.value);
 
   if (!fecha || !servicioTipo || !servicioPaquete) {
@@ -2307,6 +2515,7 @@ function actualizarZonaEdicion() {
 
 function mapearCitaApi(cita) {
   const serviciosDetalle = normalizarServiciosDetalleCita(cita);
+  const tiposServicio = new Set(serviciosDetalle.map((servicio) => servicio.tipo).filter(Boolean));
   const empleadosAsignados = normalizarIdsEmpleadosAsignados(
     Array.isArray(cita.empleadosAsignados) && cita.empleadosAsignados.length ? cita.empleadosAsignados : cita.empleadoAsignadoId
   );
@@ -2320,7 +2529,7 @@ function mapearCitaApi(cita) {
     email: cita.clienteEmail || "",
     mascotaNombre: cita.mascotaNombre || "",
     mascotaEdad: Number.isInteger(cita.mascotaEdad) ? cita.mascotaEdad : null,
-    tipoServicio: cita.servicioTipo || "mascota",
+    tipoServicio: tiposServicio.size > 1 ? "ambos" : (cita.servicioTipo || "mascota"),
     detalle: cita.servicioNombre || "",
     servicioCategoria: cita.servicioCategoria || "",
     servicioPaquete: cita.servicioPaquete || "",
@@ -2583,8 +2792,11 @@ function crearCardCita(cita) {
   const listaServicios = crearListaServiciosDetalleHtml(cita);
   const badgeServicios = crearBadgeServiciosCita(cita);
   const mascotas = obtenerServiciosVisualesCita(cita);
+  const cantidadMascotas = mascotas.filter((item) => item.tipo === "mascota").length;
+  const cantidadAutos = mascotas.filter((item) => item.tipo === "auto").length;
+  const iconosModalidad = `${cantidadMascotas ? "🐶" : ""}${cantidadMascotas && cantidadAutos ? " + " : ""}${cantidadAutos ? "🚗" : ""}`;
   const detailsId = `agenda-pets-${String(cita.id).replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const detallesMascotas = mascotas.length ? `<div id="${detailsId}" class="agenda-pet-details hidden">${mascotas.map((item, index) => `<article><span class="agenda-pet-thumb">${item.fotoUrl ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.fotoUrl)}" alt="Foto de ${item.tipo === "auto" ? `vehículo ${index + 1}` : escapeHtml(item.mascotaNombre || "mascota")}">` : placeholderSinFotoHtml()}</span><div><strong>${escapeHtml(item.tipo === "auto" ? `Vehículo ${index + 1}` : item.mascotaNombre || "Mascota sin nombre")}</strong><p>${escapeHtml([item.tipo === "mascota" && item.raza ? `Raza: ${item.raza}` : "", item.categoria, item.tipo === "mascota" ? formatearEdadMascota(item.mascotaEdad) : ""].filter(Boolean).join(" / ") || "Sin datos adicionales")}</p>${item.paquete ? `<p>Paquete: ${escapeHtml(item.paquete)}</p>` : ""}${item.notas ? `<p>Indicaciones: ${escapeHtml(item.notas)}</p>` : ""}${crearControlComportamientoMascota(item, cita, index)}</div></article>`).join("")}</div>` : "";
+  const detallesMascotas = mascotas.length ? `<div id="${detailsId}" class="agenda-pet-details hidden">${mascotas.map((item, index) => `<article><span class="agenda-pet-thumb">${item.fotoUrl ? `<img loading="lazy" decoding="async" src="${escapeHtml(item.fotoUrl)}" alt="Foto de ${item.tipo === "auto" ? `vehículo ${index + 1}` : escapeHtml(item.mascotaNombre || "mascota")}">` : placeholderSinFotoHtml()}</span><div><strong>${escapeHtml(item.tipo === "auto" ? item.vehiculoNombre || [item.marca, item.modelo].filter(Boolean).join(" ") || `Vehículo ${index + 1}` : item.mascotaNombre || "Mascota sin nombre")}</strong><p>${escapeHtml([item.tipo === "mascota" && item.raza ? `Raza: ${item.raza}` : "", item.tipo === "auto" ? [item.marca, item.modelo, item.color].filter(Boolean).join(" ") : "", item.categoria, item.tipo === "mascota" ? formatearEdadMascota(item.mascotaEdad) : ""].filter(Boolean).join(" / ") || "Sin datos adicionales")}</p>${item.paquete ? `<p>Paquete: ${escapeHtml(item.paquete)}</p>` : ""}${item.notas ? `<p>Indicaciones: ${escapeHtml(item.notas)}</p>` : ""}${crearControlComportamientoMascota(item, cita, index)}</div></article>`).join("")}</div>` : "";
   const detalleBloque = cita.duracionMinutos
     ? `<p class="agenda-appointment-notes">Duración: ${escapeHtml(cita.duracionMinutos)} min + ${escapeHtml(cita.trasladoMinutos || 0)} min traslado</p>`
     : "";
@@ -2593,12 +2805,14 @@ function crearCardCita(cita) {
     <article class="agenda-appointment-card is-${escapeHtml(cita.estado)} ${cita.estado === "cancelada" ? "is-cancelled" : ""} ${cita.rewardGratisAplicado ? "is-reward-free" : ""}">
       <div class="agenda-appointment-main">
         <div class="agenda-appointment-title">
+          <span class="agenda-service-mode-badge">${iconosModalidad || "📅"} ${escapeHtml(formatearServicio(cita.tipoServicio))}</span>
           <span class="agenda-status-badge is-${escapeHtml(cita.estado)}">${escapeHtml(AGENDA_ESTADOS[cita.estado] || cita.estado)}</span>
           ${rewardCita ? `<span class="agenda-free-service-badge">${escapeHtml(rewardCita)}</span>` : ""}
           ${badgeServicios}
           ${rewardSummary ? `<span class="agenda-reward-badge ${rewardEligible ? "is-eligible" : "is-progress"}">${escapeHtml(rewardSummary)}</span>` : ""}
           ${calificacion ? `<span class="agenda-rating-badge">${escapeHtml(etiquetaCalificacion)}</span>` : ""}
           <h3>${escapeHtml(cita.cliente)}</h3>
+          <div class="agenda-service-counts">${cantidadMascotas ? `<span>🐶 ${cantidadMascotas} mascota${cantidadMascotas === 1 ? "" : "s"}</span>` : ""}${cantidadAutos ? `<span>🚗 ${cantidadAutos} auto${cantidadAutos === 1 ? "" : "s"}</span>` : ""}<span>🧾 ${mascotas.length} servicio${mascotas.length === 1 ? "" : "s"}</span></div>
           <p>${escapeHtml(resumenServicios)}</p>
           ${listaServicios}
           ${mascotas.length ? `<button type="button" class="agenda-pet-toggle" data-action="toggle-pets" data-id="${escapeHtml(cita.id)}" aria-expanded="false" aria-controls="${detailsId}">Ver más</button>${detallesMascotas}` : ""}
@@ -2848,7 +3062,7 @@ function formatearFechaHoraAgenda(value) {
 }
 
 function formatearServicio(servicio) {
-  const etiquetas = { mascota: "Mascota", auto: "Auto" };
+  const etiquetas = { mascota: "Mascota", auto: "Auto", ambos: "Mascotas y autos" };
   return etiquetas[servicio] || servicio;
 }
 
@@ -2872,12 +3086,19 @@ function normalizarServiciosDetalleCita(cita) {
     .slice(0, 5)
     .map((servicio, index) => ({
       tipo: servicio.tipo || cita?.servicioTipo || "mascota",
+      serviceUid: String(servicio.serviceUid || ""),
       categoria: servicio.categoria || "",
       paquete: servicio.paquete || "",
       nombre: servicio.nombre || "",
       key: servicio.key || "",
       notas: servicio.notas || "",
       raza: servicio.tipo === "mascota" ? String(servicio.raza || "") : "",
+      tamano: String(servicio.tamano || ""), tipoPelo: String(servicio.tipoPelo || ""), cuidados: String(servicio.cuidados || ""),
+      vehiculoNombre: String(servicio.vehiculoNombre || ""), marca: String(servicio.marca || ""),
+      modelo: String(servicio.modelo || ""), anio: String(servicio.anio || ""), color: String(servicio.color || ""),
+      tipoVehiculo: String(servicio.tipoVehiculo || ""), placas: String(servicio.placas || ""),
+      historicalAppointmentId: String(servicio.historicalAppointmentId || ""),
+      historicalServiceIndex: Number.isInteger(servicio.historicalServiceIndex) ? servicio.historicalServiceIndex : null,
       duracionMinutos: Number(servicio.duracionMinutos) || 0,
       mascotaNombre: servicio.mascotaNombre || (index === 0 ? cita?.mascotaNombre || "" : ""),
       mascotaEdad: Number.isInteger(servicio.mascotaEdad)
@@ -2888,7 +3109,7 @@ function normalizarServiciosDetalleCita(cita) {
       clientItemId: String(servicio.clientItemId || ""),
       behaviorFlag: ["green", "orange", "red"].includes(servicio.behaviorFlag) ? servicio.behaviorFlag : "",
       serviceRef: String(servicio.serviceRef || ""),
-      _clientId: String(servicio._clientId || `saved-${index}-${servicio.fotoPublicId || servicio.mascotaNombre || "pet"}`)
+      _clientId: String(servicio._clientId || servicio.serviceUid || `saved-${index}-${servicio.fotoPublicId || servicio.mascotaNombre || "pet"}`)
     }));
 }
 
@@ -2936,6 +3157,9 @@ function crearDetalleCortoServicio(servicio) {
 function obtenerResumenServiciosCita(cita) {
   const servicios = obtenerServiciosVisualesCita(cita);
   if (servicios.length <= 1) return cita?.detalle || servicios[0]?.nombre || "Servicio";
+  if (new Set(servicios.map((servicio) => servicio.tipo)).size > 1) {
+    return `${servicios.length} servicios combinados`;
+  }
   const tipo = formatearServicio(servicios[0]?.tipo || cita?.tipoServicio || "servicio").toLowerCase();
   return `${servicios.length} servicios de ${tipo}`;
 }
@@ -3355,6 +3579,13 @@ function construirPayloadFormulario(form, prefijo = "") {
         hora: "editHoraCita",
         direccion: "editDireccionCita",
         locationUrl: "editLocationUrlCita",
+        domicilioId: "editDomicilioId",
+        domicilioAlias: "editDomicilioAlias",
+        colonia: "editColoniaCita",
+        referenciasDomicilio: "editReferenciasDomicilio",
+        indicacionesAcceso: "editIndicacionesAcceso",
+        recibeNombre: "editRecibeNombre",
+        telefonoAlternativo: "editTelefonoAlternativo",
         notas: "editNotasCita"
       }
     : {
@@ -3371,6 +3602,13 @@ function construirPayloadFormulario(form, prefijo = "") {
         hora: "horaCita",
         direccion: "direccionCita",
         locationUrl: "locationUrlCita",
+        domicilioId: "domicilioId",
+        domicilioAlias: "domicilioAlias",
+        colonia: "coloniaCita",
+        referenciasDomicilio: "referenciasDomicilio",
+        indicacionesAcceso: "indicacionesAcceso",
+        recibeNombre: "recibeNombre",
+        telefonoAlternativo: "telefonoAlternativo",
         notas: "notasCita"
       };
   const get = (name) => String(data.get(names[name]) || "").trim();
@@ -3409,6 +3647,7 @@ function construirPayloadFormulario(form, prefijo = "") {
   const zonaFormulario = normalizarZonaAgenda(document.getElementById(`${prefijo ? "editZonaCita" : "zonaCita"}`)?.value);
 
   const payload = {
+    customerId: selectedCustomerProfileId || undefined,
     clienteNombre: get("clienteNombre"),
     clienteTelefono: telefono.normalizado,
     clienteEmail: get("clienteEmail"),
@@ -3430,8 +3669,24 @@ function construirPayloadFormulario(form, prefijo = "") {
     zona: zonaAutomatica || zonaFormulario,
     direccion: get("direccion"),
     locationUrl: get("locationUrl"),
+    domicilioId: get("domicilioId") || undefined,
+    domicilioAlias: get("domicilioAlias"),
+    colonia: get("colonia"),
+    referenciasDomicilio: get("referenciasDomicilio"),
+    indicacionesAcceso: get("indicacionesAcceso"),
+    recibeNombre: get("recibeNombre"),
+    telefonoAlternativo: get("telefonoAlternativo"),
     notas: get("notas")
   };
+
+  if (!prefijo) {
+    payload.guardarDomicilio = Boolean(form.elements.guardarDomicilio?.checked);
+    payload.domicilioOcasional = Boolean(form.elements.domicilioOcasional?.checked);
+    if (direccionesClienteActual.length > 1 && !payload.domicilioId
+      && !payload.guardarDomicilio && !payload.domicilioOcasional) {
+      throw new Error("Selecciona un domicilio guardado, guarda uno nuevo o marca uso ocasional.");
+    }
+  }
 
   const citaEditadaActual = prefijo ? citasAgenda.find((item) => item.id === citaEnEdicionId) : null;
   if (prefijo && citaEditadaActual?.rewardGrupoId && !servicioEdicionActualizado) {
@@ -3551,16 +3806,14 @@ function abrirModalEdicion(id) {
   editForm.elements.editClienteEmail.value = cita.email;
   editForm.elements.editMascotaNombre.value = cita.mascotaNombre || "";
   editForm.elements.editMascotaEdad.value = Number.isInteger(cita.mascotaEdad) ? String(cita.mascotaEdad) : "";
-  editForm.elements.editTipoServicio.value = cita.tipoServicio;
+  editForm.elements.editTipoServicio.value = new Set((cita.serviciosDetalle || []).map((servicio) => servicio.tipo)).size > 1
+    ? "ambos" : cita.tipoServicio;
   const serviciosEdicion = obtenerServiciosEdicionCita(cita);
-  if (serviciosEdicion.length && SERVICIOS_CATALOGO[serviciosEdicion[0].tipo]) {
-    editForm.elements.editTipoServicio.value = serviciosEdicion[0].tipo;
-  }
   actualizarCatalogoEdicion(cita.servicioCategoria, cita.servicioPaquete, serviciosEdicion);
   citaEnEdicionServicioLegacy = !serviciosEdicion.every((servicio) =>
     servicioDisponibleEnCatalogo(servicio, cita.tipoServicio || "mascota")
   );
-  actualizarCamposMascotaFormulario("edit", { limpiarSiAuto: cita.tipoServicio !== "mascota" });
+  actualizarCamposMascotaFormulario("edit", { limpiarSiAuto: !serviciosEdicion.some((servicio) => servicio.tipo === "mascota") });
   const duracionEstimadaEdicion = calcularDuracionEstimadaFormulario("edit");
   const duracionBloqueadaGuardada = obtenerDuracionBloqueadaValida(cita.duracionBloqueadaMinutos);
   const duracionBloqueadaInput = document.getElementById("editDuracionBloqueadaMinutos");
@@ -3572,6 +3825,13 @@ function abrirModalEdicion(id) {
   editForm.elements.editZonaCita.value = obtenerZonaAutomaticaFormulario(cita.fecha) || normalizarZonaAgenda(cita.zona);
   editForm.elements.editDireccionCita.value = cita.direccion;
   editForm.elements.editLocationUrlCita.value = cita.locationUrl || "";
+  editForm.elements.editDomicilioId.value = cita.domicilioId || "";
+  editForm.elements.editDomicilioAlias.value = cita.domicilioAlias || "";
+  editForm.elements.editColoniaCita.value = cita.colonia || "";
+  editForm.elements.editReferenciasDomicilio.value = cita.referenciasDomicilio || "";
+  editForm.elements.editIndicacionesAcceso.value = cita.indicacionesAcceso || "";
+  editForm.elements.editRecibeNombre.value = cita.recibeNombre || "";
+  editForm.elements.editTelefonoAlternativo.value = cita.telefonoAlternativo || "";
   editForm.elements.editNotasCita.value = cita.notas;
   const editAtendidoPor = editForm.elements.namedItem("editAtendidoPor");
   if (editAtendidoPor) {
@@ -5486,8 +5746,11 @@ async function configurarAgenda() {
   });
   elementos.clienteTelefono?.addEventListener("input", () => {
     lookupClienteTelefono = "";
+    selectedCustomerProfileId = "";
+    selectedAddressId = "";
     rewardClienteActual = null;
     mascotasPersistentesCliente = [];
+    autosPersistentesCliente = [];
     mostrarAvisoLookupCliente("");
     mostrarAvisoProgresoRecompensa(null);
     actualizarPanelAplicarRecompensa();
@@ -5501,8 +5764,15 @@ async function configurarAgenda() {
   });
   elementos.clienteTelefonoPais?.addEventListener("change", () => {
     lookupClienteTelefono = "";
+    selectedCustomerProfileId = "";
+    selectedAddressId = "";
     rewardClienteActual = null;
     mascotasPersistentesCliente = [];
+    autosPersistentesCliente = [];
+    mascotasHistoricasCliente = [];
+    autosHistoricosCliente = [];
+    renderizarSelectorClientesCoincidentes([]);
+    renderizarSelectorDirecciones([]);
     mostrarAvisoLookupCliente("");
     mostrarAvisoProgresoRecompensa(null);
     actualizarPanelAplicarRecompensa();
@@ -5526,10 +5796,20 @@ async function configurarAgenda() {
   elementos.serviciosDetalleContainer?.addEventListener("change", (event) => {
     const bloque = event.target.closest("[data-service-block]");
     if (!bloque) return;
+    if (event.target.matches("[data-service-type]")) {
+      renderizarBloquesServicios("", obtenerServiciosDesdeBloques(""));
+      actualizarDisponibilidadCrear();
+      return;
+    }
     aplicarMascotaPersistenteSeleccionada(event.target);
     sincronizarServicioPrincipalDesdeBloques("");
     actualizarDuracionFormulario("");
     actualizarDisponibilidadCrear();
+  });
+  elementos.serviciosDetalleContainer?.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-link-item]");
+    if (!card) return;
+    aplicarRegistroDisponibleSeleccionado(card);
   });
   elementos.duracionBloqueada?.addEventListener("input", () => {
     duracionBloqueadaManualCrear = true;
@@ -5569,6 +5849,12 @@ async function configurarAgenda() {
     actualizarDuracionFormulario("edit");
     actualizarDisponibilidadEdicion();
   });
+  elementos.editServiciosDetalleContainer?.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-link-item]");
+    if (!card) return;
+    aplicarRegistroDisponibleSeleccionado(card);
+    servicioEdicionActualizado = true;
+  });
   elementos.editServiciosDetalleContainer?.addEventListener("input", (event) => {
     if (event.target.closest("[data-service-block]")) servicioEdicionActualizado = true;
   });
@@ -5576,6 +5862,49 @@ async function configurarAgenda() {
   elementos.serviciosDetalleContainer?.addEventListener("change", manejarFotoMascotaFormulario);
   elementos.editServiciosDetalleContainer?.addEventListener("click", manejarFotoMascotaFormulario);
   elementos.editServiciosDetalleContainer?.addEventListener("change", manejarFotoMascotaFormulario);
+  document.getElementById("agendaCustomerCandidate")?.addEventListener("change", (event) => {
+    if (event.target.value) buscarYAutollenarClientePorTelefono(event.target.value);
+  });
+  document.getElementById("agendaAddressCandidate")?.addEventListener("change", (event) => {
+    const address = direccionesClienteActual[Number(event.target.value)];
+    if (!address) return;
+    aplicarDireccionCliente(address);
+  });
+  document.getElementById("agendaAddressCards")?.addEventListener("click", (event) => {
+    const card = event.target.closest("[data-address-index]");
+    if (!card) return;
+    const index = Number(card.dataset.addressIndex);
+    const address = direccionesClienteActual[index];
+    if (!address) return;
+    const select = document.getElementById("agendaAddressCandidate");
+    if (select) select.value = String(index);
+    aplicarDireccionCliente(address);
+  });
+  document.getElementById("guardarDomicilio")?.addEventListener("change", (event) => {
+    if (event.target.checked) document.getElementById("domicilioOcasional").checked = false;
+  });
+  document.getElementById("domicilioOcasional")?.addEventListener("change", (event) => {
+    if (event.target.checked) {
+      document.getElementById("guardarDomicilio").checked = false;
+      document.getElementById("domicilioId").value = "";
+      selectedAddressId = "";
+      renderizarSelectorDirecciones(direccionesClienteActual);
+    }
+  });
+  document.querySelectorAll("[data-mode-picker]").forEach((picker) => {
+    picker.addEventListener("click", (event) => {
+      const button = event.target.closest("[data-mode]");
+      if (!button) return;
+      const edit = picker.dataset.modePicker === "edit";
+      const select = document.getElementById(edit ? "editTipoServicio" : "tipoServicio");
+      if (!select || select.value === button.dataset.mode) return;
+      const captured = obtenerServiciosDesdeBloques(edit ? "edit" : "");
+      if (captured.some((service) => service.mascotaNombre || service.vehiculoNombre || service.clientItemId)
+        && !window.confirm("Cambiar la modalidad puede retirar campos incompatibles. ¿Deseas continuar?")) return;
+      select.value = button.dataset.mode;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  });
   elementos.editDuracionBloqueada?.addEventListener("input", () => {
     duracionBloqueadaManualEditar = true;
   });

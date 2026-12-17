@@ -1068,6 +1068,7 @@ const SERVICE_ZONE_RULES = Object.freeze({
 });
 
 const APPOINTMENT_CREATE_FIELDS = Object.freeze([
+  "customerId",
   "confirmacionClienteRestringido",
   "clienteNombre",
   "clienteTelefono",
@@ -1087,6 +1088,7 @@ const APPOINTMENT_CREATE_FIELDS = Object.freeze([
   "zona",
   "direccion",
   "locationUrl",
+  "domicilioId", "domicilioAlias", "colonia", "referenciasDomicilio", "indicacionesAcceso", "recibeNombre", "telefonoAlternativo", "guardarDomicilio", "domicilioOcasional",
   "notas",
   "atendidoPor",
   "empleadoAsignadoId",
@@ -1109,6 +1111,7 @@ const APPOINTMENT_CREATE_FIELDS = Object.freeze([
 ]);
 
 const APPOINTMENT_UPDATE_FIELDS = Object.freeze([
+  "customerId",
   "clienteNombre",
   "clienteTelefono",
   "clienteEmail",
@@ -1127,6 +1130,7 @@ const APPOINTMENT_UPDATE_FIELDS = Object.freeze([
   "zona",
   "direccion",
   "locationUrl",
+  "domicilioId", "domicilioAlias", "colonia", "referenciasDomicilio", "indicacionesAcceso", "recibeNombre", "telefonoAlternativo", "guardarDomicilio", "domicilioOcasional",
   "notas",
   "atendidoPor",
   "empleadoAsignadoId",
@@ -1482,6 +1486,7 @@ function aplicarDatosBasicosCustomerProfile(customer, datos = {}, { creadoDesde 
   const telefonoNormalizado = normalizarTelefonoClientePerfil(datos.clienteTelefono || datos.telefono || "");
   const direccion = normalizarTextoPlano(datos.direccion || "", 240);
   const zona = normalizarTextoPlano(datos.zona || "", 80);
+  const locationUrl = normalizarTextoPlano(datos.locationUrl || "", 1000);
   const fecha = normalizarTextoPlano(datos.fecha || "", 10);
 
   if (nombre && (!customer.nombre || customer.nombre.length < nombre.length)) customer.nombre = nombre;
@@ -1501,14 +1506,42 @@ function aplicarDatosBasicosCustomerProfile(customer, datos = {}, { creadoDesde 
   }
 
   if (direccion) {
-    const yaExiste = (customer.direccionesUsadas || []).some((item) => (
-      normalizarTextoPlano(item.texto || "", 240).toLowerCase() === direccion.toLowerCase()
-    ));
-    if (!yaExiste) {
-      customer.direccionesUsadas = [
-        { texto: direccion, zona, fuente: creadoDesde, ultimaVezUsada: new Date() },
-        ...(customer.direccionesUsadas || [])
-      ].slice(0, 8);
+    const domicilioId = obtenerObjectIdSeguro(datos.domicilioId);
+    const existentePorId = domicilioId ? customer.direccionesUsadas?.id(domicilioId) : null;
+    if (domicilioId && (!existentePorId || existentePorId.archivado)) {
+      throw Object.assign(new Error("El domicilio seleccionado ya no está disponible"), { status: 409 });
+    }
+    if (existentePorId) {
+      datos.direccion = existentePorId.texto || "";
+      datos.domicilioAlias = existentePorId.alias || "";
+      datos.colonia = existentePorId.colonia || "";
+      datos.zona = existentePorId.zona || "";
+      datos.locationUrl = existentePorId.locationUrl || "";
+      datos.referenciasDomicilio = existentePorId.referencias || "";
+      datos.indicacionesAcceso = existentePorId.indicacionesAcceso || "";
+      datos.recibeNombre = existentePorId.recibeNombre || "";
+      datos.telefonoAlternativo = existentePorId.telefonoAlternativo || "";
+      existentePorId.ultimaVezUsada = new Date();
+    } else if (datos.guardarDomicilio !== false && datos.domicilioOcasional !== true) {
+      const sameAddress = (customer.direccionesUsadas || []).find((item) => !item.archivado
+        && normalizarTextoPlano(item.texto || "", 240).toLowerCase() === direccion.toLowerCase()
+        && normalizarTextoPlano(item.locationUrl || "", 1000).toLowerCase() === locationUrl.toLowerCase());
+      if (sameAddress) {
+        datos.domicilioId = sameAddress._id;
+        sameAddress.ultimaVezUsada = new Date();
+      } else {
+        const activeCount = (customer.direccionesUsadas || []).filter((item) => !item.archivado).length;
+        customer.direccionesUsadas.push({
+          alias: normalizarTextoPlano(datos.domicilioAlias || "Casa", 80), texto: direccion,
+          colonia: normalizarTextoPlano(datos.colonia, 120), zona, locationUrl,
+          referencias: normalizarTextoPlano(datos.referenciasDomicilio || datos.notas || "", 600),
+          indicacionesAcceso: normalizarTextoPlano(datos.indicacionesAcceso, 600),
+          recibeNombre: normalizarTextoPlano(datos.recibeNombre, 120),
+          telefonoAlternativo: normalizarTextoPlano(datos.telefonoAlternativo, 30),
+          principal: activeCount === 0, archivado: false, fuente: creadoDesde, ultimaVezUsada: new Date()
+        });
+        datos.domicilioId = customer.direccionesUsadas[customer.direccionesUsadas.length - 1]._id;
+      }
     }
   }
 
@@ -1540,6 +1573,17 @@ function motivoCustomerProfileEsConflicto(motivo = "", estadoRevision = "") {
 async function resolverCustomerProfileParaCita(datos = {}, { crearSiNoExiste = true } = {}) {
   const emailNormalizado = normalizarEmail(datos.clienteEmail || "");
   const telefonoNormalizado = normalizarTelefonoClientePerfil(datos.clienteTelefono || "");
+  const explicitCustomerId = obtenerObjectIdSeguro(datos.customerId);
+  if (explicitCustomerId) {
+    const explicitCustomer = await CustomerProfile.findById(explicitCustomerId);
+    if (!explicitCustomer || (telefonoNormalizado && explicitCustomer.telefonoNormalizado !== telefonoNormalizado)) {
+      throw Object.assign(new Error("El perfil seleccionado no coincide con el teléfono actual"), { status: 409 });
+    }
+    aplicarDatosBasicosCustomerProfile(explicitCustomer, datos, { creadoDesde: "cita_admin" });
+    await explicitCustomer.save();
+    return { customer: explicitCustomer, customerId: explicitCustomer._id,
+      clientUserId: explicitCustomer.userId || null, motivo: "seleccion_explicita", estadoRevision: explicitCustomer.estadoRevision || "" };
+  }
   const condiciones = construirCondicionesCustomerProfile({ emailNormalizado, telefonoNormalizado });
   const matches = condiciones.length
     ? await CustomerProfile.find({ $or: condiciones }).limit(10)
@@ -1652,16 +1696,128 @@ async function validarClientItemsCita(serviciosDetalle = [], clientUserId = null
     .filter(Boolean))];
   if (!ids.length) return { ok: true };
   const ownership = construirFiltroPropiedadClientItem({ customerId, userId: clientUserId });
-  if (!ownership) return { ok: false, status: 400, message: "La mascota seleccionada no pertenece a un cliente administrativo persistente" };
+  if (!ownership) return { ok: false, status: 400, message: "El registro seleccionado no pertenece a un cliente administrativo persistente" };
   const items = await ClientItem.find({
     _id: { $in: ids.map((id) => new mongoose.Types.ObjectId(id)) },
-    ...ownership,
-    tipo: "mascota"
-  }).select("_id");
+    ...ownership
+  }).select("_id tipo");
   if (items.length !== ids.length) {
-    return { ok: false, status: 400, message: "Una mascota seleccionada no es válida para este cliente" };
+    return { ok: false, status: 400, message: "Un registro seleccionado no es válido para este cliente" };
+  }
+  const tiposPorId = new Map(items.map((item) => [String(item._id), item.tipo]));
+  if (serviciosDetalle.some((servicio) => servicio?.clientItemId
+    && tiposPorId.get(String(servicio.clientItemId)) !== servicio.tipo)) {
+    return { ok: false, status: 400, message: "El tipo del registro vinculado no coincide con el servicio" };
   }
   return { ok: true };
+}
+
+function construirClientItemDesdeServicio(servicio = {}, owner = {}, source = {}) {
+  const tipo = servicio.tipo === "auto" ? "auto" : "mascota";
+  const nombreAuto = normalizarTextoPlano(
+    servicio.vehiculoNombre || [servicio.marca, servicio.modelo].filter(Boolean).join(" ") || servicio.tipoVehiculo || `Auto ${Number(source.index) + 1}`,
+    120
+  );
+  return {
+    customerProfileId: owner.customerId,
+    userId: owner.userId || null,
+    tipo,
+    nombre: tipo === "mascota" ? normalizarTextoPlano(servicio.mascotaNombre, 120) : nombreAuto,
+    especie: tipo === "mascota" ? "Perro" : "",
+    raza: tipo === "mascota" ? normalizarTextoPlano(servicio.raza, 80) : "",
+    edad: tipo === "mascota" && Number.isInteger(servicio.mascotaEdad) ? String(servicio.mascotaEdad) : "",
+    tamano: tipo === "mascota" ? normalizarTextoPlano(servicio.tamano, 40) : "",
+    tipoPelo: tipo === "mascota" ? normalizarTextoPlano(servicio.tipoPelo, 80) : "",
+    cuidados: normalizarTextoPlano(servicio.cuidados || servicio.notas, 500),
+    marca: tipo === "auto" ? normalizarTextoPlano(servicio.marca, 80) : "",
+    modelo: tipo === "auto" ? normalizarTextoPlano(servicio.modelo, 80) : "",
+    anio: tipo === "auto" ? normalizarTextoPlano(servicio.anio, 10) : "",
+    color: tipo === "auto" ? normalizarTextoPlano(servicio.color, 40) : "",
+    tipoVehiculo: tipo === "auto" ? normalizarTextoPlano(servicio.tipoVehiculo || servicio.categoria, 80) : "",
+    placas: tipo === "auto" ? normalizarTextoPlano(servicio.placas, 30) : "",
+    fotoUrl: normalizarTextoPlano(servicio.fotoUrl, 1000),
+    sourceAppointmentId: source.appointmentId,
+    ...(source.serviceUid
+      ? { sourceServiceUid: source.serviceUid }
+      : { sourceServiceIndex: source.index })
+  };
+}
+
+async function vincularClientItemsNuevosCita({ appointmentId, serviciosDetalle = [], customerId, clientUserId = null }) {
+  const customer = await CustomerProfile.findById(customerId).select("_id userId emailNormalizado telefonoNormalizado");
+  if (!customer) throw Object.assign(new Error("No fue posible identificar el perfil persistente del cliente"), { status: 409 });
+  const owner = { customerId: customer._id, userId: obtenerObjectIdSeguro(clientUserId || customer.userId) };
+  const servicios = serviciosDetalle.map((servicio) => ({ ...(servicio?.toObject ? servicio.toObject() : servicio) }));
+  const createdIds = [];
+  const historicalLinks = [];
+
+  try {
+  for (let index = 0; index < servicios.length; index += 1) {
+    const servicio = servicios[index];
+    if (servicio.clientItemId) continue;
+    const historicalId = obtenerObjectIdSeguro(servicio.historicalAppointmentId);
+    const sourceAppointmentId = historicalId || obtenerObjectIdSeguro(appointmentId);
+    const sourceServiceIndex = historicalId ? Number(servicio.historicalServiceIndex) : index;
+    const sourceServiceUid = normalizarTextoPlano(servicio.serviceUid, 64);
+    if (!sourceAppointmentId || !Number.isInteger(sourceServiceIndex)) continue;
+
+    if (historicalId) {
+      const historical = await Appointment.findById(historicalId).select("_id customerId clienteEmail clienteTelefono serviciosDetalle");
+      if (!historical || !citaPuedeVincularseACustomer(historical, customer)) {
+        throw Object.assign(new Error("El registro histórico no pertenece de forma segura a este cliente"), { status: 409 });
+      }
+      const original = construirServiciosDetalleCompatibles(historical)[sourceServiceIndex];
+      if (!original || original.tipo !== servicio.tipo) {
+        throw Object.assign(new Error("El registro histórico cambió; vuelve a seleccionarlo"), { status: 409 });
+      }
+      if (original.clientItemId) {
+        servicio.clientItemId = new mongoose.Types.ObjectId(original.clientItemId);
+        continue;
+      }
+    }
+
+    const itemData = construirClientItemDesdeServicio(servicio, owner, { appointmentId: sourceAppointmentId, index: sourceServiceIndex, serviceUid: sourceServiceUid });
+    if (itemData.tipo === "mascota" && !itemData.nombre) {
+      throw Object.assign(new Error(`La mascota ${index + 1} necesita un nombre`), { status: 400 });
+    }
+    const existing = sourceServiceUid
+      ? await ClientItem.findOne({ sourceAppointmentId, sourceServiceUid })
+      : await ClientItem.findOne({ sourceAppointmentId, sourceServiceIndex });
+    const item = existing || await ClientItem.create(itemData);
+    if (!existing) createdIds.push(item._id);
+    const ownership = construirFiltroPropiedadClientItem(owner);
+    if (!ownership || !(await ClientItem.exists({ _id: item._id, ...ownership, tipo: servicio.tipo }))) {
+      throw Object.assign(new Error("El registro persistente no pertenece al cliente seleccionado"), { status: 409 });
+    }
+    servicio.clientItemId = item._id;
+
+    if (historicalId && String(historicalId) !== String(appointmentId)) {
+      await Appointment.updateOne(
+        { _id: historicalId, [`serviciosDetalle.${sourceServiceIndex}.clientItemId`]: { $in: [null, undefined] } },
+        { $set: { [`serviciosDetalle.${sourceServiceIndex}.clientItemId`]: item._id } }
+      );
+      historicalLinks.push({ appointmentId: historicalId, index: sourceServiceIndex, clientItemId: item._id });
+    }
+  }
+  } catch (error) {
+    await Promise.all(historicalLinks.map((link) => Appointment.updateOne(
+      { _id: link.appointmentId, [`serviciosDetalle.${link.index}.clientItemId`]: link.clientItemId },
+      { $unset: { [`serviciosDetalle.${link.index}.clientItemId`]: 1 } }
+    )));
+    if (createdIds.length) await ClientItem.deleteMany({ _id: { $in: createdIds }, sourceAppointmentId: { $exists: true } });
+    throw error;
+  }
+  return { servicios, createdIds, historicalLinks };
+}
+
+async function revertirVinculosClientItemsPreparados(resultado = {}) {
+  await Promise.all((resultado.historicalLinks || []).map((link) => Appointment.updateOne(
+    { _id: link.appointmentId, [`serviciosDetalle.${link.index}.clientItemId`]: link.clientItemId },
+    { $unset: { [`serviciosDetalle.${link.index}.clientItemId`]: 1 } }
+  )));
+  if (resultado.createdIds?.length) {
+    await ClientItem.deleteMany({ _id: { $in: resultado.createdIds }, sourceAppointmentId: { $exists: true } });
+  }
 }
 
 const aplicarAjustesCustomerFidelidad = legacyLoyaltyProjection.applyCustomerAdjustments;
@@ -2123,6 +2279,7 @@ function normalizarServicioDetalleAgenda(servicio, index = 0) {
   const tipo = normalizarTextoPlano(servicio?.tipo, 20).toLowerCase();
   const categoriaInput = normalizarTextoPlano(servicio?.categoria, 80);
   const paqueteInput = normalizarTextoPlano(servicio?.paquete, 80);
+  const serviceUid = normalizarTextoPlano(servicio?.serviceUid, 64) || crypto.randomUUID();
 
   if (!["mascota", "auto"].includes(tipo)) {
     return { error: `serviciosDetalle[${index}].tipo no permitido` };
@@ -2153,6 +2310,15 @@ function normalizarServicioDetalleAgenda(servicio, index = 0) {
   if (clientItemIdInput && !mongoose.Types.ObjectId.isValid(clientItemIdInput)) {
     return { error: `serviciosDetalle[${index}].clientItemId no es valido` };
   }
+  const historicalAppointmentIdInput = normalizarTextoPlano(servicio?.historicalAppointmentId, 40);
+  const historicalServiceIndex = servicio?.historicalServiceIndex === "" || servicio?.historicalServiceIndex == null
+    ? null : Number(servicio.historicalServiceIndex);
+  if (historicalAppointmentIdInput && !mongoose.Types.ObjectId.isValid(historicalAppointmentIdInput)) {
+    return { error: `serviciosDetalle[${index}].historicalAppointmentId no es valido` };
+  }
+  if (historicalAppointmentIdInput && (!Number.isInteger(historicalServiceIndex) || historicalServiceIndex < 0 || historicalServiceIndex > 99)) {
+    return { error: `serviciosDetalle[${index}].historicalServiceIndex no es valido` };
+  }
   if (fotoUrl) {
     try {
       const parsedPhotoUrl = new URL(fotoUrl);
@@ -2178,6 +2344,7 @@ function normalizarServicioDetalleAgenda(servicio, index = 0) {
   return {
     servicio: {
       tipo,
+      serviceUid,
       categoria: servicioSeguro.servicioCategoria,
       paquete: servicioSeguro.servicioPaquete,
       nombre: servicioSeguro.servicioNombre,
@@ -2185,10 +2352,22 @@ function normalizarServicioDetalleAgenda(servicio, index = 0) {
       notas: normalizarTextoPlano(servicio?.notas, 300),
       mascotaNombre: tipo === "mascota" ? normalizarTextoPlano(servicio?.mascotaNombre, 80) : "",
       raza: tipo === "mascota" ? normalizarTextoPlano(servicio?.raza, 80) : "",
+      tamano: tipo === "mascota" ? normalizarTextoPlano(servicio?.tamano, 40) : "",
+      tipoPelo: tipo === "mascota" ? normalizarTextoPlano(servicio?.tipoPelo, 80) : "",
+      cuidados: normalizarTextoPlano(servicio?.cuidados, 500),
       mascotaEdad: tipo === "mascota" ? mascotaEdad.value : null,
+      vehiculoNombre: tipo === "auto" ? normalizarTextoPlano(servicio?.vehiculoNombre, 120) : "",
+      marca: tipo === "auto" ? normalizarTextoPlano(servicio?.marca, 80) : "",
+      modelo: tipo === "auto" ? normalizarTextoPlano(servicio?.modelo, 80) : "",
+      anio: tipo === "auto" ? normalizarTextoPlano(servicio?.anio, 10) : "",
+      color: tipo === "auto" ? normalizarTextoPlano(servicio?.color, 40) : "",
+      tipoVehiculo: tipo === "auto" ? normalizarTextoPlano(servicio?.tipoVehiculo, 80) : "",
+      placas: tipo === "auto" ? normalizarTextoPlano(servicio?.placas, 30) : "",
       fotoUrl,
       fotoPublicId: fotoUrl ? fotoPublicId : "",
-      clientItemId: tipo === "mascota" && clientItemIdInput ? new mongoose.Types.ObjectId(clientItemIdInput) : null,
+      clientItemId: clientItemIdInput ? new mongoose.Types.ObjectId(clientItemIdInput) : null,
+      historicalAppointmentId: historicalAppointmentIdInput ? new mongoose.Types.ObjectId(historicalAppointmentIdInput) : null,
+      historicalServiceIndex: historicalAppointmentIdInput ? historicalServiceIndex : null,
       duracionMinutos: duracionNumero
     }
   };
@@ -2199,8 +2378,8 @@ function normalizarServiciosDetalleAgenda(value) {
     return { error: "serviciosDetalle debe ser un arreglo" };
   }
 
-  if (value.length < 1 || value.length > 5) {
-    return { error: "serviciosDetalle debe tener entre 1 y 5 servicios" };
+  if (value.length < 1 || value.length > 10) {
+    return { error: "serviciosDetalle debe tener entre 1 y 10 servicios" };
   }
 
   const servicios = [];
@@ -2208,11 +2387,6 @@ function normalizarServiciosDetalleAgenda(value) {
     const normalizado = normalizarServicioDetalleAgenda(value[index], index);
     if (normalizado.error) return { error: normalizado.error };
     servicios.push(normalizado.servicio);
-  }
-
-  const tipo = servicios[0]?.tipo;
-  if (!servicios.every((servicio) => servicio.tipo === tipo)) {
-    return { error: "No se pueden mezclar servicios de mascota y auto en la misma cita" };
   }
 
   return { servicios };
@@ -2249,6 +2423,7 @@ function construirServiciosDetalleCompatibles(cita) {
         : null;
       return ({
       tipo: servicio.tipo || "",
+      serviceUid: String(servicio.serviceUid || ""),
       categoria: servicio.categoria || "",
       paquete: servicio.paquete || "",
       nombre: servicio.nombre || "",
@@ -2256,6 +2431,9 @@ function construirServiciosDetalleCompatibles(cita) {
       notas: servicio.notas || "",
       mascotaNombre: servicio.tipo === "mascota" ? servicio.mascotaNombre || (index === 0 ? obj.mascotaNombre || "" : "") : "",
       raza: servicio.tipo === "mascota" ? String(servicio.raza || "").trim() : "",
+      tamano: servicio.tipo === "mascota" ? String(servicio.tamano || "").trim() : "",
+      tipoPelo: servicio.tipo === "mascota" ? String(servicio.tipoPelo || "").trim() : "",
+      cuidados: String(servicio.cuidados || "").trim(),
       mascotaEdad: servicio.tipo === "mascota"
         ? (Number.isInteger(servicio.mascotaEdad)
           ? servicio.mascotaEdad
@@ -2264,6 +2442,15 @@ function construirServiciosDetalleCompatibles(cita) {
       fotoUrl: String(servicio.fotoUrl || "").trim(),
       fotoPublicId: String(servicio.fotoPublicId || "").trim(),
       clientItemId: clientItem ? String(clientItem._id) : (servicio.clientItemId ? String(servicio.clientItemId) : ""),
+      vehiculoNombre: servicio.tipo === "auto" ? String(servicio.vehiculoNombre || "").trim() : "",
+      marca: servicio.tipo === "auto" ? String(servicio.marca || "").trim() : "",
+      modelo: servicio.tipo === "auto" ? String(servicio.modelo || "").trim() : "",
+      anio: servicio.tipo === "auto" ? String(servicio.anio || "").trim() : "",
+      color: servicio.tipo === "auto" ? String(servicio.color || "").trim() : "",
+      tipoVehiculo: servicio.tipo === "auto" ? String(servicio.tipoVehiculo || "").trim() : "",
+      placas: servicio.tipo === "auto" ? String(servicio.placas || "").trim() : "",
+      historicalAppointmentId: servicio.historicalAppointmentId ? String(servicio.historicalAppointmentId) : "",
+      historicalServiceIndex: Number.isInteger(servicio.historicalServiceIndex) ? servicio.historicalServiceIndex : null,
       behaviorFlag: ["green", "orange", "red"].includes(clientItem?.behaviorFlag) ? clientItem.behaviorFlag : "",
       duracionMinutos: Number(servicio.duracionMinutos) || 0,
       serviceRef: servicio.tipo === "mascota" ? crearReferenciaServicioMascota(obj._id, servicio, index) : ""
@@ -2589,6 +2776,12 @@ function construirDatosCitaSeguro(body, { parcial = false } = {}) {
     ["hora", 5],
     ["zona", 80],
     ["direccion", 240],
+    ["domicilioAlias", 80],
+    ["colonia", 120],
+    ["referenciasDomicilio", 600],
+    ["indicacionesAcceso", 600],
+    ["recibeNombre", 120],
+    ["telefonoAlternativo", 30],
     ["notas", 600],
     ["atendidoPor", 80],
     ["empleadoAsignadoNombre", 120],
@@ -2610,6 +2803,11 @@ function construirDatosCitaSeguro(body, { parcial = false } = {}) {
 
   if (Object.prototype.hasOwnProperty.call(body || {}, "servicioTipo")) {
     datos.servicioTipo = normalizarTextoPlano(body.servicioTipo, 20);
+  }
+  if (Object.prototype.hasOwnProperty.call(body || {}, "customerId")) {
+    const customerId = normalizarTextoPlano(body.customerId, 40);
+    if (customerId && !mongoose.Types.ObjectId.isValid(customerId)) errores.push("customerId no es válido");
+    else datos.customerId = customerId ? new mongoose.Types.ObjectId(customerId) : null;
   }
 
   if (Object.prototype.hasOwnProperty.call(body || {}, "mascotaEdad")) {
@@ -2728,7 +2926,7 @@ function construirDatosCitaSeguro(body, { parcial = false } = {}) {
     }
   }
 
-  if (datos.servicioTipo === "auto") {
+  if (datos.servicioTipo === "auto" && !datos.serviciosDetalle?.some((servicio) => servicio.tipo === "mascota")) {
     datos.mascotaNombre = "";
     datos.mascotaEdad = null;
     if (Array.isArray(datos.serviciosDetalle)) {
@@ -2756,6 +2954,14 @@ function construirDatosCitaSeguro(body, { parcial = false } = {}) {
     } catch (error) {
       errores.push(error.message || "locationUrl no es válido");
     }
+  }
+  if (Object.prototype.hasOwnProperty.call(body || {}, "domicilioId")) {
+    const domicilioId = normalizarTextoPlano(body.domicilioId, 40);
+    if (domicilioId && !mongoose.Types.ObjectId.isValid(domicilioId)) errores.push("domicilioId no es válido");
+    else datos.domicilioId = domicilioId ? new mongoose.Types.ObjectId(domicilioId) : null;
+  }
+  for (const campo of ["guardarDomicilio", "domicilioOcasional"]) {
+    if (Object.prototype.hasOwnProperty.call(body || {}, campo)) datos[campo] = body[campo] === true || body[campo] === "true";
   }
 
   const zonaAutomatica = obtenerZonaAutomaticaAgenda(datos.fecha);
@@ -2926,6 +3132,10 @@ function construirCitaAdmin(cita) {
     zona: obj.zona || "",
     direccion: obj.direccion || "",
     locationUrl: String(obj.locationUrl || "").trim(),
+    domicilioId: obj.domicilioId ? String(obj.domicilioId) : "",
+    domicilioAlias: obj.domicilioAlias || "", colonia: obj.colonia || "",
+    referenciasDomicilio: obj.referenciasDomicilio || "", indicacionesAcceso: obj.indicacionesAcceso || "",
+    recibeNombre: obj.recibeNombre || "", telefonoAlternativo: obj.telefonoAlternativo || "",
     notas: obj.notas || "",
     atendidoPor: obj.atendidoPor || "",
     empleadoAsignadoId: obj.empleadoAsignadoId ? obtenerIdEmpleadoAsignadoValor(obj.empleadoAsignadoId) : (empleadosAsignadosIds[0] || ""),
@@ -3390,6 +3600,7 @@ function construirClientItemRespuesta(item) {
     anio: obj.anio || "",
     color: obj.color || "",
     tipoVehiculo: obj.tipoVehiculo || "",
+    placas: obj.placas || "",
     fotoUrl: obj.fotoUrl || "",
     fotoNombre: obj.fotoNombre || "",
     createdAt: obj.createdAt,
@@ -6052,45 +6263,89 @@ app.get("/admin/appointments/customer-history", auth, requireAdmin, async (req, 
 app.get("/admin/customers/lookup", auth, requireAdmin, async (req, res) => {
   try {
     const { telefono, filtro: filtroTelefono } = construirFiltroTelefonoAgenda(req.query?.telefono);
+    const selectedCustomerId = obtenerObjectIdSeguro(req.query?.customerId);
 
     if (!telefono) {
       return res.status(400).json({ message: "telefono es obligatorio" });
     }
 
-    const [cita, profiles] = await Promise.all([
-      Appointment.findOne(filtroTelefono)
-        .sort({ fecha: -1, hora: -1, createdAt: -1 })
-        .select("clienteNombre clienteTelefono clienteEmail direccion zona notas customerId clientUserId"),
+    const [phoneAppointments, profiles] = await Promise.all([
+      Appointment.find(filtroTelefono)
+        .sort({ fecha: -1, hora: -1, createdAt: -1 }).limit(60)
+        .select("clienteNombre clienteTelefono clienteEmail direccion zona notas locationUrl customerId clientUserId fecha hora serviciosDetalle servicioTipo mascotaNombre mascotaEdad"),
       CustomerProfile.find({ telefonoNormalizado: telefono })
-        .select("_id nombre telefono email userId clasificacion observacionesClasificacion")
-        .limit(2)
+        .select("_id nombre telefono email userId clasificacion observacionesClasificacion direccionesUsadas")
+        .limit(10)
     ]);
-    const profile = cita?.customerId
-      ? profiles.find((item) => String(item._id) === String(cita.customerId)) || null
+    if (profiles.length > 1 && !selectedCustomerId) {
+      return res.json({
+        found: true,
+        ambiguous: true,
+        candidates: profiles.map((profile) => ({
+          id: String(profile._id), nombre: profile.nombre || "Cliente sin nombre",
+          email: profile.email || "", telefono: profile.telefono || telefono,
+          direcciones: (profile.direccionesUsadas || []).length
+        }))
+      });
+    }
+    const profile = selectedCustomerId
+      ? profiles.find((item) => String(item._id) === String(selectedCustomerId)) || null
       : (profiles.length === 1 ? profiles[0] : null);
-    const clientUserId = cita?.clientUserId || profile?.userId || null;
+    if (selectedCustomerId && !profile) return res.status(409).json({ message: "El perfil seleccionado ya no coincide con este teléfono" });
+    const citas = profile ? phoneAppointments.filter((item) => citaPuedeVincularseACustomer(item, profile)) : phoneAppointments;
+    const cita = citas[0] || null;
+    const clientUserId = profile?.userId || cita?.clientUserId || null;
     const ownership = profile ? construirFiltroPropiedadClientItem({ customerId: profile._id, userId: clientUserId }) : null;
-    const mascotas = ownership
-      ? await ClientItem.find({ ...ownership, tipo: "mascota" }).sort({ updatedAt: -1, createdAt: -1 })
+    const items = ownership
+      ? await ClientItem.find(ownership).sort({ updatedAt: -1, createdAt: -1 })
       : [];
 
     if (!cita && !profile) {
-      return res.json({ found: false, cliente: null, mascotas: [] });
+      return res.json({ found: false, cliente: null, mascotas: [], autos: [] });
     }
+
+    const direcciones = [];
+    const agregarDireccion = (entry = {}, { persistida = false } = {}) => {
+      const texto = normalizarTextoPlano(entry.texto || entry.direccion, 240);
+      if (!texto) return;
+      const locationUrl = normalizarTextoPlano(entry.locationUrl, 1000);
+      const key = `${texto.toLowerCase()}|${locationUrl.toLowerCase()}`;
+      if (direcciones.some((item) => item.key === key)) return;
+      direcciones.push({ key, id: persistida && entry._id ? String(entry._id) : "", alias: normalizarTextoPlano(entry.alias || (persistida ? "Casa" : "Histórico"), 80),
+        direccion: texto, colonia: normalizarTextoPlano(entry.colonia, 120), zona: normalizarZonaAgenda(entry.zona), locationUrl,
+        referencias: normalizarTextoPlano(entry.referencias || entry.referenciasDomicilio || entry.notas, 600),
+        indicacionesAcceso: normalizarTextoPlano(entry.indicacionesAcceso, 600), recibeNombre: normalizarTextoPlano(entry.recibeNombre, 120),
+        telefonoAlternativo: normalizarTextoPlano(entry.telefonoAlternativo, 30), principal: entry.principal === true, archivado: entry.archivado === true });
+    };
+    (profile?.direccionesUsadas || []).forEach((entry) => agregarDireccion(entry, { persistida: true }));
+    citas.forEach((entry) => agregarDireccion(entry));
+    const historical = [];
+    citas.forEach((appointment) => construirServiciosDetalleCompatibles(appointment).forEach((service, index) => {
+      if (service.clientItemId || !["mascota", "auto"].includes(service.tipo)) return;
+      historical.push({ ...service, historicalAppointmentId: String(appointment._id), historicalServiceIndex: index,
+        fechaUltimoServicio: appointment.fecha || "", source: "history" });
+    }));
 
     res.json({
       found: true,
+      ambiguous: false,
+      customerId: profile?._id ? String(profile._id) : "",
       cliente: {
-        clienteNombre: cita?.clienteNombre || profile?.nombre || "",
+        clienteNombre: profile?.nombre || cita?.clienteNombre || "",
         clienteTelefono: cita?.clienteTelefono || profile?.telefono || telefono,
-        clienteEmail: cita?.clienteEmail || profile?.email || "",
+        clienteEmail: profile?.email || cita?.clienteEmail || "",
         direccion: cita?.direccion || "",
         zona: cita?.zona || "",
+        locationUrl: cita?.locationUrl || "",
         notas: cita?.notas || "",
         clasificacion: profile?.clasificacion || "gray",
         observacionesClasificacion: profile?.observacionesClasificacion || ""
       },
-      mascotas: mascotas.map(construirClientItemAdminRespuesta)
+      mascotas: items.filter((item) => item.tipo === "mascota").map(construirClientItemAdminRespuesta),
+      autos: items.filter((item) => item.tipo === "auto").map(construirClientItemAdminRespuesta),
+      historicosMascotas: historical.filter((item) => item.tipo === "mascota"),
+      historicosAutos: historical.filter((item) => item.tipo === "auto"),
+      direcciones: direcciones.filter((item) => !item.archivado).map(({ key, archivado, ...item }) => item)
     });
   } catch (error) {
     res.status(500).json({ message: "No se pudo buscar el cliente" });
@@ -6309,8 +6564,8 @@ function combinarCitasConfirmadasCustomer({ customer = {}, citasCustomer = [], c
 }
 
 function obtenerFechaHoraCitaCustomer(cita = {}) {
-  const fecha = typeof cita.fecha === "string" ? cita.fecha : "";
-  const hora = typeof cita.hora === "string" ? cita.hora : "00:00";
+  const fecha = typeof cita?.fecha === "string" ? cita.fecha : "";
+  const hora = typeof cita?.hora === "string" ? cita.hora : "00:00";
   if (!validarFechaISOAgenda(fecha)) return null;
   const fechaHora = new Date(`${fecha}T${validarHoraAgenda(hora) ? hora : "00:00"}:00`);
   return Number.isNaN(fechaHora.getTime()) ? null : fechaHora;
@@ -6427,6 +6682,7 @@ function construirCitaResumenCustomer(cita, customer = null) {
 function citaPuedeVincularseACustomer(cita = {}, customer = {}) {
   if (!cita?._id || !customer?._id) return false;
   if (cita.customerId && String(cita.customerId) !== String(customer._id)) return false;
+  if (cita.customerId && String(cita.customerId) === String(customer._id)) return true;
   return describirCoincidenciaCitaCustomer(cita, customer) !== "revision";
 }
 
@@ -7191,6 +7447,71 @@ app.patch("/admin/pets/:petId/behavior", auth, requireAdmin, adminWriteLimiter, 
   }
 });
 
+function normalizarDireccionCustomerPayload(body = {}, { parcial = false } = {}) {
+  const allowed = ["alias", "texto", "colonia", "zona", "locationUrl", "referencias", "indicacionesAcceso", "recibeNombre", "telefonoAlternativo", "principal", "archivado"];
+  const invalid = Object.keys(body || {}).find((key) => !allowed.includes(key));
+  if (invalid) return { error: `Campo no permitido: ${invalid}` };
+  const values = {};
+  const limits = { alias: 80, texto: 240, colonia: 120, zona: 80, referencias: 600, indicacionesAcceso: 600, recibeNombre: 120, telefonoAlternativo: 30 };
+  for (const [field, limit] of Object.entries(limits)) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) values[field] = normalizarTextoPlano(body[field], limit);
+  }
+  if (!parcial && !values.texto) return { error: "La dirección es obligatoria" };
+  if (Object.prototype.hasOwnProperty.call(body, "locationUrl")) {
+    try { values.locationUrl = appointmentCalendarService.normalizeExplicitLocationUrl(body.locationUrl); }
+    catch (error) { return { error: error.message || "locationUrl no es válido" }; }
+  }
+  for (const field of ["principal", "archivado"]) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) values[field] = body[field] === true;
+  }
+  return { values };
+}
+
+function asegurarUnicoDomicilioPrincipal(customer, preferredId = null) {
+  const active = (customer.direccionesUsadas || []).filter((item) => !item.archivado);
+  const preferred = preferredId ? active.find((item) => String(item._id) === String(preferredId)) : null;
+  const selected = preferred || active.find((item) => item.principal) || active[0] || null;
+  (customer.direccionesUsadas || []).forEach((item) => { item.principal = Boolean(selected && String(item._id) === String(selected._id)); });
+}
+
+app.post("/admin/customers/:id/addresses", auth, requireAdmin, adminWriteLimiter, async (req, res) => {
+  try {
+    const customerId = obtenerObjectIdSeguro(req.params.id);
+    if (!customerId) return res.status(400).json({ message: "id de cliente no válido" });
+    const parsed = normalizarDireccionCustomerPayload(req.body);
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const customer = await CustomerProfile.findById(customerId);
+    if (!customer) return res.status(404).json({ message: "Cliente no encontrado" });
+    const duplicate = (customer.direccionesUsadas || []).find((item) => !item.archivado
+      && String(item.texto || "").trim().toLowerCase() === parsed.values.texto.toLowerCase()
+      && String(item.locationUrl || "").trim().toLowerCase() === String(parsed.values.locationUrl || "").toLowerCase());
+    if (duplicate) return res.status(409).json({ message: "Este domicilio ya está registrado", addressId: String(duplicate._id) });
+    customer.direccionesUsadas.push({ ...parsed.values, alias: parsed.values.alias || "Casa", fuente: "manual", ultimaVezUsada: new Date() });
+    const address = customer.direccionesUsadas[customer.direccionesUsadas.length - 1];
+    asegurarUnicoDomicilioPrincipal(customer, parsed.values.principal ? address._id : null);
+    await customer.save();
+    res.status(201).json({ message: "Domicilio agregado", addressId: String(address._id), cliente: await construirResumenCustomerProfile(customer, { incluirClientItems: true }) });
+  } catch (error) { res.status(error.status || 500).json({ message: error.message || "No se pudo agregar el domicilio" }); }
+});
+
+app.patch("/admin/customers/:id/addresses/:addressId", auth, requireAdmin, adminWriteLimiter, async (req, res) => {
+  try {
+    const customerId = obtenerObjectIdSeguro(req.params.id);
+    const addressId = obtenerObjectIdSeguro(req.params.addressId);
+    if (!customerId || !addressId) return res.status(400).json({ message: "Identificadores no válidos" });
+    const parsed = normalizarDireccionCustomerPayload(req.body, { parcial: true });
+    if (parsed.error) return res.status(400).json({ message: parsed.error });
+    const customer = await CustomerProfile.findById(customerId);
+    const address = customer?.direccionesUsadas?.id(addressId);
+    if (!customer || !address) return res.status(404).json({ message: "Domicilio no encontrado" });
+    Object.assign(address, parsed.values);
+    if (address.archivado) address.principal = false;
+    asegurarUnicoDomicilioPrincipal(customer, parsed.values.principal === true && !address.archivado ? address._id : null);
+    await customer.save();
+    res.json({ message: address.archivado ? "Domicilio archivado" : "Domicilio actualizado", cliente: await construirResumenCustomerProfile(customer, { incluirClientItems: true }) });
+  } catch (error) { res.status(error.status || 500).json({ message: error.message || "No se pudo actualizar el domicilio" }); }
+});
+
 app.patch("/admin/customers/:id/reminder-frequency", auth, requireAdmin, adminWriteLimiter, async (req, res) => {
   try {
     const customerId = obtenerObjectIdSeguro(req.params.id);
@@ -7335,6 +7656,13 @@ app.post("/admin/appointments", auth, requireAdmin, adminWriteLimiter, async (re
     }
 
     const appointmentId = new mongoose.Types.ObjectId();
+    const clientItemsPreparados = await vincularClientItemsNuevosCita({
+      appointmentId,
+      serviciosDetalle: datos.serviciosDetalle,
+      customerId: datos.customerId,
+      clientUserId: datos.clientUserId
+    });
+    datos.serviciosDetalle = clientItemsPreparados.servicios;
     const cita = new Appointment({
       _id: appointmentId,
       ...datos,
@@ -7353,6 +7681,7 @@ app.post("/admin/appointments", auth, requireAdmin, adminWriteLimiter, async (re
 
       await cita.save();
     } catch (error) {
+      await revertirVinculosClientItemsPreparados(clientItemsPreparados);
       throw error;
     }
 
@@ -7509,6 +7838,14 @@ app.patch("/admin/appointments/:id", auth, requireAdmin, adminWriteLimiter, asyn
       if (!vinculosMascota.ok) {
         return res.status(vinculosMascota.status).json({ message: vinculosMascota.message });
       }
+      const clientItemsPreparados = await vincularClientItemsNuevosCita({
+        appointmentId,
+        serviciosDetalle: datos.serviciosDetalle,
+        customerId: Object.prototype.hasOwnProperty.call(datos, "customerId") ? datos.customerId : cita.customerId,
+        clientUserId: Object.prototype.hasOwnProperty.call(datos, "clientUserId") ? datos.clientUserId : cita.clientUserId
+      });
+      datos.serviciosDetalle = clientItemsPreparados.servicios;
+      datos.__clientItemsPreparados = clientItemsPreparados;
     }
 
     const rewardAplicadoFinal = Object.prototype.hasOwnProperty.call(datos, "rewardGratisAplicado")
@@ -7522,7 +7859,8 @@ app.patch("/admin/appointments/:id", auth, requireAdmin, adminWriteLimiter, asyn
       return res.status(409).json({ message: "Los nuevos canjes se realizan únicamente desde Clientes." });
     }
 
-    if (servicioTipoFinal === "auto") {
+    if (servicioTipoFinal === "auto" && !(datos.serviciosDetalle || construirServiciosDetalleCompatibles(cita))
+      .some((servicio) => servicio.tipo === "mascota")) {
       datos.mascotaNombre = "";
       datos.mascotaEdad = null;
       const serviciosParaLimpiar = Array.isArray(datos.serviciosDetalle)
@@ -7638,6 +7976,13 @@ app.patch("/admin/appointments/:id", auth, requireAdmin, adminWriteLimiter, asyn
       "zona",
       "direccion",
       "locationUrl",
+      "domicilioId",
+      "domicilioAlias",
+      "colonia",
+      "referenciasDomicilio",
+      "indicacionesAcceso",
+      "recibeNombre",
+      "telefonoAlternativo",
       "notas",
       "atendidoPor",
       "empleadoAsignadoId",
@@ -7683,6 +8028,7 @@ app.patch("/admin/appointments/:id", auth, requireAdmin, adminWriteLimiter, asyn
         }
       });
     } catch (error) {
+      if (datos.__clientItemsPreparados) await revertirVinculosClientItemsPreparados(datos.__clientItemsPreparados);
       throw error;
     }
 

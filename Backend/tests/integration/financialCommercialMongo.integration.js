@@ -161,6 +161,34 @@ test("liquidaciones cash, transfer, mixta y 100% Gift Card separan servicio de d
   assert.deepEqual([persistedGiftAppointment.totalCobrado, persistedGiftAppointment.paymentMethod, persistedGiftAppointment.financialVersion], [600, null, 1]);
 });
 
+test("una cita combinada conserva un único settlement en efectivo, transferencia, Gift Card y pago mixto", async () => {
+  const mixedDetails = [
+    { tipo: "mascota", mascotaNombre: "Luna", categoria: "Chico", paquete: "Esencial" },
+    { tipo: "mascota", mascotaNombre: "Max", categoria: "Mediano", paquete: "SPA" },
+    { tipo: "auto", vehiculoNombre: "Auto ficticio", categoria: "Auto mediano", paquete: "Lavado completo" }
+  ];
+  const giftSale = await sellAndActivate(200000);
+  const cases = [
+    ["cash_multi", { cashCents: 90000 }, "cash"],
+    ["transfer_multi", { transferCents: 90000 }, "transfer"],
+    ["gift_multi", { giftCard: { code: giftSale.code, amountCents: 90000 } }, "gift_card"],
+    ["mixed_multi", { cashCents: 20000, transferCents: 30000, giftCard: { code: giftSale.code, amountCents: 40000 } }, "mixed"]
+  ];
+  for (let index = 0; index < cases.length; index += 1) {
+    const [key, allocations, classification] = cases[index];
+    const appointment = await createAppointment({ hora: `${14 + index}:00`, serviciosDetalle: mixedDetails });
+    const result = await service.settleAppointment({
+      actorUserId: ADMIN, idempotencyKey: nextKey(key), appointmentId: appointment._id,
+      serviceValueCents: 90000, allocations
+    });
+    assert.equal(result.settlement.classification, classification);
+    assert.equal(await models.AppointmentPaymentSettlement.countDocuments({ appointmentId: appointment._id }), 1);
+  }
+  const summary = await createFinancialAdminSummaryService({ models, today: "2026-11-17" }).get({ from: "2026-11-17", to: "2026-11-17" });
+  assert.equal(summary.totals.serviceValue, 3600);
+  assert.equal(await models.AppointmentPaymentSettlement.countDocuments(), 4);
+});
+
 test("una cita histórica sin financialVersion se liquida sin falso conflicto", async () => {
   const appointmentId = new mongoose.Types.ObjectId();
   const legacy = appointmentData({ _id: appointmentId, hora: "14:00" });

@@ -181,6 +181,10 @@
               </div>
             </label>
             <p id="agendaCustomerLookupNotice" class="agenda-customer-lookup-notice hidden" role="status" aria-live="polite"></p>
+            <label id="agendaCustomerCandidateWrapper" class="agenda-field-full hidden">
+              Selecciona el cliente correcto
+              <select id="agendaCustomerCandidate"></select>
+            </label>
             <label>
               Email opcional
               <input id="clienteEmail" name="clienteEmail" type="email" autocomplete="email">
@@ -193,13 +197,19 @@
               Edad de la mascota
               <input id="mascotaEdad" name="mascotaEdad" type="number" min="1" max="40" step="1" inputmode="numeric">
             </label>
-            <label>
-              Tipo de servicio
-              <select id="tipoServicio" name="tipoServicio" required>
+            <fieldset class="agenda-mode-picker agenda-field-full" data-mode-picker="create">
+              <legend>Modalidad de la cita</legend>
+              <div class="agenda-mode-grid">
+                <button type="button" data-mode="mascota" aria-pressed="true"><span>🐶</span><strong>Mascotas</strong><small>Baño y estética</small></button>
+                <button type="button" data-mode="auto" aria-pressed="false"><span>🚗</span><strong>Autos</strong><small>Lavado de vehículos</small></button>
+                <button type="button" data-mode="ambos" aria-pressed="false"><span>🐶 + 🚗</span><strong>Ambos</strong><small>Una sola visita</small></button>
+              </div>
+              <select id="tipoServicio" name="tipoServicio" class="agenda-visually-hidden" required aria-label="Modalidad de la cita">
                 <option value="mascota">Mascota</option>
                 <option value="auto">Auto</option>
+                <option value="ambos">Ambos</option>
               </select>
-            </label>
+            </fieldset>
             <label>
               <span id="serviciosCantidadLabel">Número de mascotas</span>
               <select id="serviciosCantidad" name="serviciosCantidad" required>
@@ -257,10 +267,26 @@
               Dirección
               <input id="direccionCita" name="direccionCita" type="text" autocomplete="street-address" required>
             </label>
+            <section id="agendaAddressCandidateWrapper" class="agenda-address-book agenda-field-full hidden">
+              <div><strong>Domicilios disponibles</strong><small>Selecciona uno para esta cita</small></div>
+              <div id="agendaAddressCards" class="agenda-address-card-grid"></div>
+              <select id="agendaAddressCandidate" class="agenda-visually-hidden"><option value="">Selecciona un domicilio</option></select>
+            </section>
+            <input id="domicilioId" name="domicilioId" type="hidden">
+            <label>Alias del domicilio<input id="domicilioAlias" name="domicilioAlias" type="text" maxlength="80" placeholder="Casa, Oficina, Negocio…"></label>
+            <label>Colonia<input id="coloniaCita" name="coloniaCita" type="text" maxlength="120"></label>
             <label class="agenda-field-full">
               Enlace de ubicación (opcional)
               <input id="locationUrlCita" name="locationUrlCita" type="url" inputmode="url" autocomplete="url" maxlength="1000" placeholder="https://maps.app.goo.gl/…">
             </label>
+            <label class="agenda-field-full">Referencias<textarea id="referenciasDomicilio" name="referenciasDomicilio" rows="2" maxlength="600"></textarea></label>
+            <label class="agenda-field-full">Indicaciones de acceso<textarea id="indicacionesAcceso" name="indicacionesAcceso" rows="2" maxlength="600"></textarea></label>
+            <label>Persona que recibe<input id="recibeNombre" name="recibeNombre" type="text" maxlength="120"></label>
+            <label>Teléfono alternativo<input id="telefonoAlternativo" name="telefonoAlternativo" type="tel" maxlength="30"></label>
+            <div class="agenda-address-save-options agenda-field-full">
+              <label><input id="guardarDomicilio" name="guardarDomicilio" type="checkbox" checked> Guardar domicilio para futuras citas</label>
+              <label><input id="domicilioOcasional" name="domicilioOcasional" type="checkbox"> Usar solo en esta cita</label>
+            </div>
             <label class="agenda-field-full">
               Notas
               <textarea id="notasCita" name="notasCita" rows="4"></textarea>
@@ -317,13 +343,19 @@
           Edad de la mascota
           <input id="editMascotaEdad" name="editMascotaEdad" type="number" min="1" max="40" step="1" inputmode="numeric">
         </label>
-        <label>
-          Servicio
-          <select id="editTipoServicio" name="editTipoServicio" required>
+        <fieldset class="agenda-mode-picker agenda-field-full" data-mode-picker="edit">
+          <legend>Modalidad de la cita</legend>
+          <div class="agenda-mode-grid">
+            <button type="button" data-mode="mascota"><span>🐶</span><strong>Mascotas</strong></button>
+            <button type="button" data-mode="auto"><span>🚗</span><strong>Autos</strong></button>
+            <button type="button" data-mode="ambos"><span>🐶 + 🚗</span><strong>Ambos</strong></button>
+          </div>
+          <select id="editTipoServicio" name="editTipoServicio" class="agenda-visually-hidden" required>
             <option value="mascota">Mascota</option>
             <option value="auto">Auto</option>
+            <option value="ambos">Ambos</option>
           </select>
-        </label>
+        </fieldset>
         <label>
           <span id="editServiciosCantidadLabel">Número de mascotas</span>
           <select id="editServiciosCantidad" name="editServiciosCantidad" required>
@@ -415,10 +447,17 @@
           Dirección
           <input id="editDireccionCita" name="editDireccionCita" type="text" autocomplete="street-address" required>
         </label>
+        <input id="editDomicilioId" name="editDomicilioId" type="hidden">
+        <label>Alias del domicilio<input id="editDomicilioAlias" name="editDomicilioAlias" type="text" maxlength="80"></label>
+        <label>Colonia<input id="editColoniaCita" name="editColoniaCita" type="text" maxlength="120"></label>
         <label class="agenda-field-full">
           Enlace de ubicación (opcional)
           <input id="editLocationUrlCita" name="editLocationUrlCita" type="url" inputmode="url" autocomplete="url" maxlength="1000" placeholder="https://maps.app.goo.gl/…">
         </label>
+        <label class="agenda-field-full">Referencias<textarea id="editReferenciasDomicilio" name="editReferenciasDomicilio" rows="2" maxlength="600"></textarea></label>
+        <label class="agenda-field-full">Indicaciones de acceso<textarea id="editIndicacionesAcceso" name="editIndicacionesAcceso" rows="2" maxlength="600"></textarea></label>
+        <label>Persona que recibe<input id="editRecibeNombre" name="editRecibeNombre" type="text" maxlength="120"></label>
+        <label>Teléfono alternativo<input id="editTelefonoAlternativo" name="editTelefonoAlternativo" type="tel" maxlength="30"></label>
         <label class="agenda-field-full">
           Notas
           <textarea id="editNotasCita" name="editNotasCita" rows="4"></textarea>

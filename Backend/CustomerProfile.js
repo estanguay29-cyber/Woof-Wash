@@ -8,12 +8,21 @@ const DireccionClienteSchema = new mongoose.Schema(
       maxlength: 240,
       default: ""
     },
+    alias: { type: String, trim: true, maxlength: 80, default: "Casa" },
+    colonia: { type: String, trim: true, maxlength: 120, default: "" },
     zona: {
       type: String,
       trim: true,
       maxlength: 80,
       default: ""
     },
+    locationUrl: { type: String, trim: true, maxlength: 1000, default: "" },
+    referencias: { type: String, trim: true, maxlength: 600, default: "" },
+    indicacionesAcceso: { type: String, trim: true, maxlength: 600, default: "" },
+    recibeNombre: { type: String, trim: true, maxlength: 120, default: "" },
+    telefonoAlternativo: { type: String, trim: true, maxlength: 30, default: "" },
+    principal: { type: Boolean, default: false },
+    archivado: { type: Boolean, default: false },
     fuente: {
       type: String,
       trim: true,
@@ -25,7 +34,7 @@ const DireccionClienteSchema = new mongoose.Schema(
       default: Date.now
     }
   },
-  { _id: false }
+  { _id: true }
 );
 
 const AjusteFidelidadSchema = new mongoose.Schema(

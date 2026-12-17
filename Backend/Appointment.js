@@ -25,6 +25,7 @@ const ServicioDetalleSchema = new mongoose.Schema(
       enum: ["mascota", "auto"],
       required: true
     },
+    serviceUid: { type: String, trim: true, maxlength: 64, default: "" },
     categoria: {
       type: String,
       trim: true,
@@ -68,6 +69,16 @@ const ServicioDetalleSchema = new mongoose.Schema(
       maxlength: 80,
       default: ""
     },
+    tamano: { type: String, trim: true, maxlength: 40, default: "" },
+    tipoPelo: { type: String, trim: true, maxlength: 80, default: "" },
+    cuidados: { type: String, trim: true, maxlength: 500, default: "" },
+    vehiculoNombre: { type: String, trim: true, maxlength: 120, default: "" },
+    marca: { type: String, trim: true, maxlength: 80, default: "" },
+    modelo: { type: String, trim: true, maxlength: 80, default: "" },
+    anio: { type: String, trim: true, maxlength: 10, default: "" },
+    color: { type: String, trim: true, maxlength: 40, default: "" },
+    tipoVehiculo: { type: String, trim: true, maxlength: 80, default: "" },
+    placas: { type: String, trim: true, maxlength: 30, default: "" },
     mascotaEdad: {
       type: Number,
       min: 1,
@@ -91,6 +102,12 @@ const ServicioDetalleSchema = new mongoose.Schema(
       ref: "ClientItem",
       default: null
     },
+    historicalAppointmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Appointment",
+      default: null
+    },
+    historicalServiceIndex: { type: Number, min: 0, max: 99, default: null },
     duracionMinutos: {
       type: Number,
       min: 0,
@@ -181,11 +198,10 @@ const AppointmentSchema = new mongoose.Schema(
       validate: {
         validator(value) {
           if (value === undefined) return true;
-          if (!Array.isArray(value) || value.length < 1 || value.length > 5) return false;
-          const tipo = value[0]?.tipo;
-          return Boolean(tipo) && value.every((servicio) => servicio?.tipo === tipo);
+          if (!Array.isArray(value) || value.length < 1 || value.length > 10) return false;
+          return value.every((servicio) => ["mascota", "auto"].includes(servicio?.tipo));
         },
-        message: "serviciosDetalle debe tener de 1 a 5 servicios del mismo tipo"
+        message: "serviciosDetalle debe tener de 1 a 10 servicios válidos"
       }
     },
     fecha: {
@@ -240,6 +256,13 @@ const AppointmentSchema = new mongoose.Schema(
       trim: true,
       maxlength: 240
     },
+    domicilioId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    domicilioAlias: { type: String, trim: true, maxlength: 80, default: "" },
+    colonia: { type: String, trim: true, maxlength: 120, default: "" },
+    referenciasDomicilio: { type: String, trim: true, maxlength: 600, default: "" },
+    indicacionesAcceso: { type: String, trim: true, maxlength: 600, default: "" },
+    recibeNombre: { type: String, trim: true, maxlength: 120, default: "" },
+    telefonoAlternativo: { type: String, trim: true, maxlength: 30, default: "" },
     locationUrl: {
       type: String,
       trim: true,

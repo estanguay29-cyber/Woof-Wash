@@ -591,6 +591,10 @@ h1, h2, h3 {
 
 .employee-selector-item input[type="checkbox"] {
   position: absolute;
+  width: 1px;
+  min-width: 1px;
+  height: 1px;
+  min-height: 1px;
   opacity: 0;
   pointer-events: none;
 }
@@ -4409,6 +4413,36 @@ body {
     max-width: calc(100% - 32px);
   }
 }
+
+.agenda-address-book {
+  padding: 14px;
+  border: 1px solid rgba(11, 42, 107, .14);
+  border-radius: 18px;
+  background: linear-gradient(135deg, #f8fbff, #f4faf6);
+}
+.agenda-address-book > strong { display: block; margin-bottom: 10px; color: #0b2a6b; }
+.agenda-address-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.agenda-address-card { display: flex; align-items: flex-start; gap: 10px; min-height: 72px; padding: 12px; border: 1px solid #cbd8e8; border-radius: 14px; background: #fff; color: #334155; text-align: left; cursor: pointer; transition: .18s ease; }
+.agenda-address-card:hover { border-color: #8cc63f; transform: translateY(-1px); }
+.agenda-address-card.is-selected { border-color: #0b2a6b; box-shadow: 0 0 0 3px rgba(11, 42, 107, .1); background: #f5f8ff; }
+.agenda-address-card span:last-child { display: grid; gap: 3px; }
+.agenda-address-card strong { color: #0b2a6b; }
+.agenda-address-card small { line-height: 1.35; }
+.agenda-address-card em { color: #347619; font-size: .75rem; font-style: normal; font-weight: 800; }
+.agenda-address-save-options { display: flex; flex-wrap: wrap; gap: 10px 18px; padding: 12px 14px; border-radius: 14px; background: #f2f8ef; }
+.agenda-address-save-options label { display: flex; align-items: center; gap: 8px; margin: 0; cursor: pointer; }
+.agenda-address-save-options input { width: 18px; min-width: 18px; height: 18px; min-height: 18px; accent-color: #0b2a6b; }
+
+@media (max-width: 640px) {
+  .agenda-address-card-grid { grid-template-columns: 1fr; }
+  .agenda-address-save-options { display: grid; }
+}
+
+/* Agenda multiservicio: selector de modalidad y vinculación selectiva */
+.agenda-mode-picker{margin:0;padding:0;border:0;min-width:0}.agenda-mode-picker legend{margin-bottom:10px;color:#0b2a6b;font-weight:900}.agenda-mode-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.agenda-mode-grid button{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:3px 10px;min-height:78px;padding:13px 14px;border:1px solid rgba(11,42,107,.14);border-radius:16px;background:#fff;color:#0b2a6b;text-align:left;cursor:pointer;transition:.18s ease}.agenda-mode-grid button>span{grid-row:1/3;font-size:1.45rem}.agenda-mode-grid button strong,.agenda-mode-grid button small{min-width:0}.agenda-mode-grid button small{color:#64748b}.agenda-mode-grid button:hover{transform:translateY(-1px);border-color:rgba(92,148,36,.45);box-shadow:0 8px 18px rgba(11,42,107,.08)}.agenda-mode-grid button.is-selected{border-color:#5c9424;background:linear-gradient(135deg,#f5faed,#fff);box-shadow:0 0 0 3px rgba(92,148,36,.13)}
+.agenda-link-picker{grid-column:1/-1;padding:12px;border:1px solid rgba(11,42,107,.1);border-radius:15px;background:rgba(248,250,252,.78)}.agenda-link-picker-title{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}.agenda-link-picker-title strong{color:#0b2a6b}.agenda-link-picker-title small{color:#64748b}.agenda-link-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}.agenda-link-card{display:flex;align-items:center;gap:10px;min-width:0;padding:10px;border:1px solid rgba(11,42,107,.12);border-radius:13px;background:#fff;color:#1e293b;text-align:left;cursor:pointer}.agenda-link-card>span:last-child{display:grid;min-width:0}.agenda-link-card strong{overflow:hidden;text-overflow:ellipsis}.agenda-link-card small{color:#64748b}.agenda-link-card.is-selected{border-color:#5c9424;background:#f5faed;box-shadow:0 0 0 2px rgba(92,148,36,.12)}.agenda-link-icon{display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:11px;background:#fffae8;font-size:1.15rem}
+.agenda-appointment-card .agenda-service-mode-badge{display:inline-flex;align-items:center;gap:6px;margin-bottom:6px;padding:5px 9px;border-radius:999px;background:#eef5ff;color:#0b2a6b;font-size:.78rem;font-weight:900}.agenda-appointment-card .agenda-service-counts{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}.agenda-appointment-card .agenda-service-counts span{padding:4px 8px;border-radius:999px;background:#f8fafc;color:#475569;font-size:.78rem;font-weight:800}
+@media(max-width:700px){.agenda-mode-grid{grid-template-columns:1fr}.agenda-mode-grid button{min-height:64px}.agenda-link-picker-title{align-items:flex-start;flex-direction:column}.agenda-link-card-grid{grid-template-columns:1fr}.agenda-service-block{grid-template-columns:1fr}}
 
 /* Hero premium refinement */
 .hero-section {

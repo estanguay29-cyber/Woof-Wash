@@ -93,6 +93,24 @@ const ClientItemSchema = new mongoose.Schema(
       maxlength: 80,
       default: ""
     },
+    placas: {
+      type: String,
+      trim: true,
+      maxlength: 30,
+      default: ""
+    },
+    sourceAppointmentId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Appointment",
+      default: null
+    },
+    sourceServiceIndex: {
+      type: Number,
+      min: 0,
+      max: 99,
+      default: null
+    },
+    sourceServiceUid: { type: String, trim: true, maxlength: 64, default: undefined },
     fotoUrl: {
       type: String,
       trim: true,
@@ -116,5 +134,13 @@ const ClientItemSchema = new mongoose.Schema(
 
 ClientItemSchema.index({ userId: 1, tipo: 1, updatedAt: -1 });
 ClientItemSchema.index({ customerProfileId: 1, tipo: 1, updatedAt: -1 });
+ClientItemSchema.index(
+  { sourceAppointmentId: 1, sourceServiceIndex: 1 },
+  { unique: true, partialFilterExpression: { sourceAppointmentId: { $type: "objectId" }, sourceServiceIndex: { $type: "number" } } }
+);
+ClientItemSchema.index(
+  { sourceAppointmentId: 1, sourceServiceUid: 1 },
+  { unique: true, partialFilterExpression: { sourceAppointmentId: { $type: "objectId" }, sourceServiceUid: { $type: "string" } } }
+);
 
 module.exports = mongoose.model("ClientItem", ClientItemSchema);

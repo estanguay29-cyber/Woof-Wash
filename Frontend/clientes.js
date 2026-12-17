@@ -810,6 +810,40 @@ function renderRegistrosCliente(cliente = {}) {
   `;
 }
 
+function renderDomiciliosCliente(cliente = {}) {
+  const domicilios = cliente.direccionesUsadas || [];
+  const campos = (direccion = {}) => `
+    <label>Alias<input name="alias" maxlength="80" value="${esc(direccion.alias || "")}" placeholder="Casa, Oficina…"></label>
+    <label class="is-wide">Dirección<input name="texto" maxlength="240" required value="${esc(direccion.texto || "")}"></label>
+    <label>Colonia<input name="colonia" maxlength="120" value="${esc(direccion.colonia || "")}"></label>
+    <label>Zona<input name="zona" maxlength="80" value="${esc(direccion.zona || "")}"></label>
+    <label class="is-wide">Google Maps<input name="locationUrl" type="url" value="${esc(direccion.locationUrl || "")}"></label>
+    <label class="is-wide">Referencias<textarea name="referencias" rows="2" maxlength="600">${esc(direccion.referencias || "")}</textarea></label>
+    <label class="is-wide">Indicaciones de acceso<textarea name="indicacionesAcceso" rows="2" maxlength="600">${esc(direccion.indicacionesAcceso || "")}</textarea></label>
+    <label>Recibe<input name="recibeNombre" maxlength="120" value="${esc(direccion.recibeNombre || "")}"></label>
+    <label>Teléfono alternativo<input name="telefonoAlternativo" maxlength="30" value="${esc(direccion.telefonoAlternativo || "")}"></label>`;
+  return `
+    <div class="customer-address-list">
+      ${domicilios.length ? domicilios.map((direccion) => `
+        <form class="customer-address-card ${direccion.archivado ? "is-archived" : ""}" data-form="address-edit" data-address-id="${esc(direccion.id || direccion._id)}">
+          <div class="customer-address-heading"><strong>${esc(direccion.alias || "Domicilio")}</strong><span>${direccion.archivado ? "Archivado" : direccion.principal ? "Principal" : "Disponible"}</span></div>
+          <div class="customer-address-fields">${campos(direccion)}</div>
+          <div class="customer-actions-row">
+            <button class="customer-action-button" type="submit">Guardar cambios</button>
+            ${!direccion.archivado && !direccion.principal ? `<button class="customer-action-button is-light" type="button" data-action="address-primary" data-address-id="${esc(direccion.id || direccion._id)}">Hacer principal</button>` : ""}
+            ${!direccion.archivado ? `<button class="customer-action-button is-danger" type="button" data-action="address-archive" data-address-id="${esc(direccion.id || direccion._id)}">Archivar</button>` : ""}
+          </div>
+        </form>`).join("") : "<p class='customer-empty'>Sin domicilios guardados.</p>"}
+    </div>
+    <details class="customer-address-new"><summary>Agregar domicilio</summary>
+      <form class="customer-address-card" data-form="address-create">
+        <div class="customer-address-fields">${campos()}</div>
+        <label class="customer-address-primary"><input name="principal" type="checkbox"> Establecer como principal</label>
+        <button class="customer-action-button" type="submit">Agregar domicilio</button>
+      </form>
+    </details>`;
+}
+
 function renderCustomerDetail(cliente, cuentas = []) {
   const detail = byId("customerDetail");
   if (!detail) return;
@@ -896,6 +930,11 @@ function renderCustomerDetail(cliente, cuentas = []) {
     <section class="customer-section">
       <h3>Registros del cliente</h3>
       ${renderRegistrosCliente(cliente)}
+    </section>
+
+    <section class="customer-section">
+      <h3>Libreta de domicilios</h3>
+      ${renderDomiciliosCliente(cliente)}
     </section>
 
     <section class="customer-section">
@@ -1123,6 +1162,19 @@ async function handleDetailClick(event) {
       await postCustomerAction(`/admin/customers/${selectedCustomerId}/ignore-appointment`, { appointmentId: actionButton.dataset.appointmentId });
     } else if (action === "mark-independent" && selectedCustomerId) {
       await postCustomerAction(`/admin/customers/${selectedCustomerId}/mark-independent`, {});
+    } else if (action === "address-primary" && selectedCustomerId) {
+      const result = await customersFetch(`/admin/customers/${selectedCustomerId}/addresses/${actionButton.dataset.addressId}`, {
+        method: "PATCH", body: JSON.stringify({ principal: true })
+      });
+      renderCustomerDetail(result.cliente, selectedCustomerAccounts);
+      mostrarCustomersFeedback(result.message || "Domicilio principal actualizado");
+    } else if (action === "address-archive" && selectedCustomerId) {
+      if (!window.confirm("¿Archivar este domicilio? Las citas históricas conservarán su dirección.")) return;
+      const result = await customersFetch(`/admin/customers/${selectedCustomerId}/addresses/${actionButton.dataset.addressId}`, {
+        method: "PATCH", body: JSON.stringify({ archivado: true })
+      });
+      renderCustomerDetail(result.cliente, selectedCustomerAccounts);
+      mostrarCustomersFeedback(result.message || "Domicilio archivado");
     }
   } catch (error) {
     mostrarCustomersFeedback(error.message || "No se pudo completar la accion", "error");
@@ -1197,6 +1249,19 @@ async function handleDetailSubmit(event) {
   }
   if (formType === "pet-behavior") {
     await guardarComportamientoMascotaCliente(form);
+    return;
+  }
+
+  if (formType === "address-create" || formType === "address-edit") {
+    try {
+      if (formType === "address-create") data.principal = form.elements.principal?.checked === true;
+      const suffix = formType === "address-edit" ? `/${encodeURIComponent(form.dataset.addressId)}` : "";
+      const result = await customersFetch(`/admin/customers/${selectedCustomerId}/addresses${suffix}`, {
+        method: formType === "address-edit" ? "PATCH" : "POST", body: JSON.stringify(data)
+      });
+      renderCustomerDetail(result.cliente, selectedCustomerAccounts);
+      mostrarCustomersFeedback(result.message || "Domicilio guardado");
+    } catch (error) { mostrarCustomersFeedback(error.message || "No se pudo guardar el domicilio", "error"); }
     return;
   }
 

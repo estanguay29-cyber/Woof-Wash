@@ -41,6 +41,16 @@ function countAppointmentUnits(appointment = {}) {
   return petNames.length === details.length ? Math.max(new Set(petNames).size, 1) : details.length;
 }
 
+function countAppointmentUnitsForType(appointment = {}, requestedType = "") {
+  if (!TYPES.includes(requestedType)) return countAppointmentUnits(appointment);
+  const details = compatibleDetails(appointment);
+  if (!details.length) return appointmentType(appointment) === requestedType ? countAppointmentUnits(appointment) : 0;
+  const matching = details.filter(service => service.tipo === requestedType);
+  if (requestedType === "auto") return matching.length;
+  const names = matching.map(service => plainText(service.mascotaNombre, 80).toLowerCase()).filter(Boolean);
+  return names.length === matching.length ? new Set(names).size : matching.length;
+}
+
 function countConsumedUnits(appointment = {}) {
   const total = Math.max(countAppointmentUnits(appointment), 1);
   if (appointment.rewardConsumido === true) return total;
@@ -57,8 +67,10 @@ function expandAppointments(appointments = [], requestedType = "") {
   const type = TYPES.includes(requestedType) ? requestedType : "";
   const units = [];
   for (const appointment of appointments) {
-    if (type && appointmentType(appointment) !== type) continue;
-    for (let index = 0; index < countAvailableUnits(appointment); index += 1) units.push(appointment);
+    const total = type ? countAppointmentUnitsForType(appointment, type) : countAppointmentUnits(appointment);
+    if (!total) continue;
+    const consumed = appointment.rewardConsumido === true ? total : Math.min(Number(appointment.rewardUnidadesConsumidas) || 0, total);
+    for (let index = 0; index < Math.max(total - consumed, 0); index += 1) units.push(appointment);
   }
   return units;
 }
@@ -68,8 +80,7 @@ function createProgress(appointments = []) {
     servicioTipo: type, servicioNombre: type, cantidad: 0, objetivo: OBJECTIVE, rewardEligible: false
   }]));
   for (const appointment of appointments) {
-    const type = appointmentType(appointment);
-    if (result[type]) result[type].cantidad += countAvailableUnits(appointment);
+    for (const type of TYPES) result[type].cantidad += countAppointmentUnitsForType(appointment, type);
   }
   for (const item of Object.values(result)) {
     item.rewardEligible = item.cantidad >= item.objetivo;
@@ -149,6 +160,6 @@ function projectLegacy({ customer, appointments, type }) {
     includedAppointmentIds: fingerprintPayload({ customer, appointments, type }).sources.map(item => item.id) };
 }
 
-module.exports = { OBJECTIVE, TYPES, appointmentType, countAppointmentUnits, countConsumedUnits,
+module.exports = { OBJECTIVE, TYPES, appointmentType, countAppointmentUnits, countAppointmentUnitsForType, countConsumedUnits,
   countAvailableUnits, expandAppointments, createProgress, summarizeProgress, applyCustomerAdjustments,
   fingerprintPayload, sourceFingerprint, projectLegacy };

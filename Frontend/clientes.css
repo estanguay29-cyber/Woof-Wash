@@ -566,6 +566,24 @@
   margin-bottom: 10px;
 }
 
+.customer-address-list { display: grid; gap: 14px; }
+.customer-address-card { border: 1px solid #dfe8e4; border-radius: 18px; padding: 16px; background: #fff; box-shadow: 0 8px 24px rgba(28, 69, 55, .06); }
+.customer-address-card.is-archived { opacity: .68; background: #f4f5f5; }
+.customer-address-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 12px; color: #184f3d; }
+.customer-address-heading span { font-size: .78rem; padding: 4px 9px; border-radius: 999px; background: #e8f5ef; }
+.customer-address-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.customer-address-fields label { display: grid; gap: 5px; font-size: .82rem; font-weight: 700; color: #35564a; }
+.customer-address-fields .is-wide { grid-column: 1 / -1; }
+.customer-address-fields input, .customer-address-fields textarea { width: 100%; border: 1px solid #cadbd4; border-radius: 10px; padding: 9px 10px; font: inherit; font-weight: 400; }
+.customer-address-new { margin-top: 14px; }
+.customer-address-new summary { cursor: pointer; color: #176b50; font-weight: 800; margin-bottom: 12px; }
+.customer-address-primary { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
+
+@media (max-width: 620px) {
+  .customer-address-fields { grid-template-columns: 1fr; }
+  .customer-address-fields .is-wide { grid-column: auto; }
+}
+
 .customer-card-list,
 .customer-loyalty-list,
 .customer-admin-movements,
